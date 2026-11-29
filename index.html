@@ -125,7 +125,8 @@ svg.line { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: ro
 .cell.same { background: var(--same); }
 .cell.sel { background: var(--sel); }
 .cell.wrong, .cell.wrong.sel { background: var(--warm-soft); }
-.cell.picked { background: var(--green-soft); box-shadow: inset 0 0 0 1.5px var(--green); }
+/* Chosen for pencil marks: the whole square turns green, grid lines included. */
+.cell.picked { background: var(--green-soft); border-color: var(--green-soft); }
 .cell:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--purple); }
 .tag {
   position: absolute; top: 5%; left: 8%;
@@ -307,6 +308,7 @@ details.how p { max-width: 62ch; margin-bottom: 10px; font-family: var(--face); 
         <fieldset class="seg">
           <legend>Difficulty</legend>
           <div class="opts">
+            <input type="radio" name="hdiff" id="hdiffEasiest" value="easiest"><label for="hdiffEasiest">Easiest</label>
             <input type="radio" name="hdiff" id="hdiffEasy" value="easy"><label for="hdiffEasy">Easy</label>
             <input type="radio" name="hdiff" id="hdiffMedium" value="medium"><label for="hdiffMedium">Medium</label>
             <input type="radio" name="hdiff" id="hdiffHard" value="hard"><label for="hdiffHard">Hard</label>
@@ -376,6 +378,7 @@ details.how p { max-width: 62ch; margin-bottom: 10px; font-family: var(--face); 
     <fieldset class="seg">
       <legend>Difficulty</legend>
       <div class="opts">
+        <input type="radio" name="diff" id="diffEasiest" value="easiest"><label for="diffEasiest">Easiest</label>
         <input type="radio" name="diff" id="diffEasy" value="easy"><label for="diffEasy">Easy</label>
         <input type="radio" name="diff" id="diffMedium" value="medium"><label for="diffMedium">Medium</label>
         <input type="radio" name="diff" id="diffHard" value="hard"><label for="diffHard">Hard</label>
@@ -508,6 +511,13 @@ function sleeperEngine() {
   /* Cage shapes and clue mix per difficulty. `pool` is how many valid puzzles to make
      before choosing by how much guessing the solver needed. */
   const PROFILES = {
+    /* Mostly pairs and givens, small sums and differences, and the least guessing of a larger pool. */
+    easiest: {
+      sizes: function (n) { return [[1, 2], [2, 7], [3, n <= 3 ? 0.5 : 1]]; },
+      maxSize: function () { return 3; },
+      singles: function (n) { return Math.max(2, Math.round(n * n / 6)); },
+      w2: { add: 5, sub: 3, mul: 1, div: 1 }, pMul: 0.15, maxProduct: 60, pool: 6
+    },
     easy: {
       sizes: function (n) { return [[1, 1], [2, 6], [3, n <= 3 ? 2 : 3]]; },
       maxSize: function () { return 3; },
@@ -782,7 +792,7 @@ function sleeperEngine() {
       if (c) pool.push(c);
     }
     pool.sort(function (x, y) { return x.score - y.score; });
-    const pick = diff === 'easy' ? pool[0] : diff === 'hard' ? pool[pool.length - 1] : pool[(pool.length - 1) >> 1];
+    const pick = diff === 'easy' || diff === 'easiest' ? pool[0] : diff === 'hard' ? pool[pool.length - 1] : pool[(pool.length - 1) >> 1];
     return { n: n, diff: diff, seed: seed, solution: pick.sol, cages: pick.cages, score: pick.score, tries: tries, relaxed: relaxed, ms: Date.now() - t0 };
   }
 
@@ -831,7 +841,7 @@ function sleeperEngine() {
   const bests = store.get('sleeper.bests', {}) || {};
   /* Stored settings are only ever trusted after being pinned to known values. */
   if (['auto', 'light', 'dark'].indexOf(settings.theme) < 0) settings.theme = 'auto';
-  if (['easy', 'medium', 'hard'].indexOf(settings.diff) < 0) settings.diff = 'medium';
+  if (['easiest', 'easy', 'medium', 'hard'].indexOf(settings.diff) < 0) settings.diff = 'medium';
   settings.n = (settings.n | 0) >= 3 && (settings.n | 0) <= 9 ? settings.n | 0 : 6;
   /* Only a face chosen in the Typeface sheet overrides the default. */
   settings.facePicked = settings.facePicked === true;
@@ -1250,7 +1260,7 @@ function sleeperEngine() {
       }
     }
     if (covered !== N) return false;
-    if (['easy', 'medium', 'hard'].indexOf(g.diff) < 0) g.diff = 'medium';
+    if (['easiest', 'easy', 'medium', 'hard'].indexOf(g.diff) < 0) g.diff = 'medium';
     g.hinted = g.hinted.filter(function (i) { return i === (i | 0) && i >= 0 && i < N; });
     g.elapsed = +g.elapsed || 0; g.hints = +g.hints || 0; g.done = !!g.done;
     return true;
