@@ -91,7 +91,7 @@ const referenceCount = (function () {
 
 const runs = +process.argv[3] || 12;
 let failures = 0;
-for (const diff of ['easy', 'medium', 'hard']) {
+for (const diff of ['easiest', 'easy', 'medium', 'hard']) {
   for (let n = 3; n <= 9; n++) {
     let ms = 0, maxMs = 0, score = 0, singles = 0, cagesTot = 0, tries = 0, big = 0, maxTarget = 0;
     const ops = { '': 0, '+': 0, '-': 0, '*': 0, '/': 0 };
@@ -122,12 +122,18 @@ for (const diff of ['easy', 'medium', 'hard']) {
         if (reach.size !== cg.cells.length) { failures++; console.log('DISCONNECTED', cg.cells); }
       }
       if (seen.size !== n * n) { failures++; console.log('NOT A PARTITION'); }
+      // 2b. candidates never rule out the solution: on the empty board and half filled in
+      for (const keep of [0, 2]) {
+        const vals = p.solution.map((v, i) => (keep && i % keep === 0 ? v : 0));
+        const cand = E.candidates(n, p.cages, vals, new Map());
+        for (let i = 0; i < n * n; i++) if (!vals[i] && !(cand[i] & (1 << p.solution[i]))) { failures++; console.log('CANDIDATES DROP THE SOLUTION', diff, n, k, i); }
+      }
       // 3. exactly one solution, recounted with a much larger budget
       const res = referenceCount(n, p.cages, 2, 2e7);
       if (res.aborted || res.count !== 1) { failures++; console.log('NOT UNIQUE', diff, n, k, res.count, res.aborted); }
       else if (res.found[0].join() !== p.solution.join()) { failures++; console.log('WRONG SOLUTION', diff, n, k); }
     }
-    console.log(`${diff.padEnd(6)} ${n}x${n}  avg ${(ms / runs).toFixed(0).padStart(5)}ms  max ${String(maxMs).padStart(5)}ms  tries ${(tries / runs).toFixed(1).padStart(5)}  score ${(score / runs).toFixed(1).padStart(6)}  cages ${(cagesTot / runs).toFixed(1).padStart(5)}  singles ${(singles / runs).toFixed(1)}  biggest ${big}  maxTarget ${maxTarget}  ops ${JSON.stringify(ops)}`);
+    console.log(`${diff.padEnd(7)} ${n}x${n}  avg ${(ms / runs).toFixed(0).padStart(5)}ms  max ${String(maxMs).padStart(5)}ms  tries ${(tries / runs).toFixed(1).padStart(5)}  score ${(score / runs).toFixed(1).padStart(6)}  cages ${(cagesTot / runs).toFixed(1).padStart(5)}  singles ${(singles / runs).toFixed(1)}  biggest ${big}  maxTarget ${maxTarget}  ops ${JSON.stringify(ops)}`);
   }
 }
 console.log(failures ? `FAILURES: ${failures}` : 'ALL CHECKS PASSED');
