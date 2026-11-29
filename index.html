@@ -99,7 +99,7 @@ svg.line { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: ro
 
 /* ---- board ---- */
 .play { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
-.stage { flex: 1; min-width: 0; min-height: 200px; position: relative; container-type: size; display: grid; justify-items: center; align-items: end; }
+.stage { flex: 1; min-width: 0; min-height: 200px; position: relative; container-type: size; display: grid; justify-items: center; align-items: center; }
 .frame { position: relative; }
 .board {
   /* --cell and --bw (cell and board width in px) are kept current by the script. */
@@ -108,8 +108,7 @@ svg.line { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: ro
   --tag: clamp(9px, calc(var(--cell) * 0.22 * var(--face-k)), 22px);
   position: relative;
   width: min(92vw, 56vh, 680px); height: min(92vw, 56vh, 680px);   /* browsers without container units */
-  /* Upright, the board takes the height on offer: cells grow up to 1.6 times as tall as wide. */
-  width: min(100cqw, 100cqh, 680px); height: min(100cqh, calc(min(100cqw, 100cqh, 680px) * 1.6));
+  width: min(100cqw, 100cqh, 680px); height: min(100cqw, 100cqh, 680px);
   border: var(--wallw) solid var(--wall); border-radius: 2px;
   background: var(--paper); overflow: hidden; transition: opacity 0.15s;
 }
@@ -144,9 +143,9 @@ svg.line { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: ro
 .cell.dup .val { color: var(--warm); }
 .cell.wrong .val { color: var(--warm); text-decoration: line-through; text-decoration-thickness: 0.06em; }
 .notes {
-  position: absolute; inset: calc(var(--tag) * 1.3 + 5%) 5% 5% 5%;
+  position: absolute; inset: calc(var(--tag) * 1.15 + 3%) 5% 3% 5%;
   display: grid; grid-template-columns: repeat(var(--ncols), 1fr); align-content: space-around; justify-items: center;
-  font-size: clamp(8.5px, calc(var(--cell) * 0.235 * var(--face-k)), 21px); font-weight: 500; line-height: 1; font-variant-numeric: lining-nums;
+  font-size: clamp(7.5px, calc(var(--cell) * 0.215 * var(--face-k)), 20px); font-weight: 500; line-height: 1; font-variant-numeric: lining-nums;
   color: var(--green); pointer-events: none;
 }
 .notes i { font-style: normal; min-height: 1em; }
@@ -174,8 +173,8 @@ svg.line { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: ro
 .pad { flex: none; width: 100%; max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; gap: 2px; }
 .digits { display: grid; grid-template-columns: repeat(var(--cols, 6), 1fr); }
 .key {
-  height: clamp(52px, 8vh, 68px); padding: 0; border: 0; border-radius: 10px; background: none;
-  font-family: var(--face); font-size: calc(clamp(1.8rem, 4.4vh, 2.3rem) * var(--face-k)); line-height: 1; font-variant-numeric: lining-nums;
+  height: clamp(52px, 9.5vh, 84px); padding: 0; border: 0; border-radius: 10px; background: none;
+  font-family: var(--face); font-size: calc(clamp(1.8rem, 4.8vh, 2.6rem) * var(--face-k)); line-height: 1; font-variant-numeric: lining-nums;
   color: var(--ink); transition: transform 0.08s, color 0.15s;
 }
 .key:active { transform: scale(1.2); color: var(--purple); }
