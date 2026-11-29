@@ -27,7 +27,7 @@
   --track-off: #d6d1c6; --track-on: #4a3590; --knob: #fffefb;
   --scrim: rgba(41, 29, 95, 0.3); --shadow: rgba(41, 29, 95, 0.18);
   /* --face and --face-k (a size correction per typeface) follow the Typeface choice. */
-  --face: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --face: "Avenir Next", Avenir, "Segoe UI", sans-serif;
   --face-k: 1;
   --sans: -apple-system, system-ui, "Segoe UI", sans-serif;
   padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px);
@@ -334,7 +334,7 @@ details.how p { max-width: 62ch; margin-bottom: 10px; font-family: var(--face); 
       <button class="rowbtn" id="checkBtn" type="button"><span>Check for mistakes<small>Marks every digit that is not in the solution.</small></span></button>
       <button class="rowbtn" id="restartBtn" type="button"><span id="restartText">Restart this puzzle</span></button>
       <button class="rowbtn" id="newBtn" type="button"><span>New puzzle&hellip;</span></button>
-      <button class="rowbtn" id="faceBtn" type="button"><span>Typeface<small id="faceName">Iowan Old Style</small></span></button>
+      <button class="rowbtn" id="faceBtn" type="button"><span>Typeface<small id="faceName">Avenir Next</small></span></button>
       <label class="opt" for="optFlags"><span><b>Flag slips as I go</b><small>Repeated digits and cages that miss their target turn orange.</small></span><input class="switch" type="checkbox" id="optFlags"></label>
       <label class="opt" for="optTidy"><span><b>Tidy pencil marks</b><small>Placing a digit rubs it out of the pencil marks in its row and column.</small></span><input class="switch" type="checkbox" id="optTidy"></label>
       <label class="opt" for="optClock"><span><b>Show timer</b></span><input class="switch" type="checkbox" id="optClock"></label>
@@ -762,13 +762,16 @@ function sleeperEngine() {
     { id: 'chalkboard', name: 'Chalkboard', stack: '"Chalkboard SE", Chalkboard, "Comic Sans MS", cursive' },
     { id: 'marker', name: 'Marker Felt', stack: '"Marker Felt", "Comic Sans MS", cursive' }
   ];
-  const settings = Object.assign({ theme: 'auto', flags: true, tidy: true, clock: true, n: 6, diff: 'medium', face: 'iowan', tips: 0 }, store.get('sleeper.settings', {}));
+  const DEFAULT_FACE = 'avenir';
+  const settings = Object.assign({ theme: 'auto', flags: true, tidy: true, clock: true, n: 6, diff: 'medium', face: DEFAULT_FACE, facePicked: false, tips: 0 }, store.get('sleeper.settings', {}));
   const bests = store.get('sleeper.bests', {}) || {};
   /* Stored settings are only ever trusted after being pinned to known values. */
   if (['auto', 'light', 'dark'].indexOf(settings.theme) < 0) settings.theme = 'auto';
   if (['easy', 'medium', 'hard'].indexOf(settings.diff) < 0) settings.diff = 'medium';
   settings.n = (settings.n | 0) >= 3 && (settings.n | 0) <= 9 ? settings.n | 0 : 6;
-  if (!FACES.some(function (f) { return f.id === settings.face; })) settings.face = 'iowan';
+  /* Only a face chosen in the Typeface sheet overrides the default. */
+  settings.facePicked = settings.facePicked === true;
+  if (!settings.facePicked || !FACES.some(function (f) { return f.id === settings.face; })) settings.face = DEFAULT_FACE;
   settings.tips = settings.tips | 0;
 
   const stage = $('stage'), board = $('board'), cellsEl = $('cells'), digitsEl = $('digits');
@@ -816,7 +819,7 @@ function sleeperEngine() {
     }
   }
   function applyFace() {
-    const f = FACES.filter(function (x) { return x.id === settings.face; })[0] || FACES[0];
+    const f = FACES.filter(function (x) { return x.id === settings.face; })[0] || FACES.filter(function (x) { return x.id === DEFAULT_FACE; })[0];
     root.style.setProperty('--face', f.stack);
     root.style.setProperty('--face-k', f.k || 1);
     $('faceName').textContent = f.name;
@@ -1253,7 +1256,7 @@ function sleeperEngine() {
     sm.className = 'sm'; sm.style.fontFamily = f.stack; sm.textContent = '1 2 3 4 5 6 7 8 9';
     nm.className = 'nm'; nm.textContent = f.name;
     b.appendChild(nm); b.appendChild(sm);
-    b.addEventListener('click', function () { settings.face = f.id; saveSettings(); applyFace(); });
+    b.addEventListener('click', function () { settings.face = f.id; settings.facePicked = true; saveSettings(); applyFace(); });
     $('faces').appendChild(b);
   });
   $('faceBtn').addEventListener('click', function () { $('menuDlg').close(); openDlg($('faceDlg')); });
@@ -1312,10 +1315,12 @@ function sleeperEngine() {
   try { if (hot && hot.snapshot) hot.snapshot(function () { return { game: game }; }); } catch (e) { /* viewer hook absent */ }
   if (hot && hot.ready) hot.ready(start); else start((hot && hot.data) || {});
 
+  /* site-only:start (tools/make_artifact.py leaves this out of the preview build) */
   /* Offline: the service worker keeps a copy of the app once it has loaded. */
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () { /* stays online-only */ }); });
   }
+  /* site-only:end */
 })();
 </script>
 </body>

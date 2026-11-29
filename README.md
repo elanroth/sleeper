@@ -14,6 +14,7 @@ Safari and choose Share, then Add to Home Screen: it then runs full screen and o
 | `sw.js` | Service worker. Uses the network when it answers promptly, otherwise the saved copy. |
 | `manifest.webmanifest`, `icons/` | Home-screen install details and icons. |
 | `tools/make_icons.py` | Redraws the PNG icons. No dependencies. |
+| `tools/make_artifact.py` | Builds `artifact.html`, a copy without the offline and install parts, for previewing a change as a Claude artifact before it is pushed. |
 | `test/engine.test.js` | Generates puzzles at every size and difficulty and rechecks each one with a second, independent solver. |
 
 ## Puzzles
