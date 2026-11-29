@@ -122,6 +122,12 @@ for (const diff of ['easiest', 'easy', 'medium', 'hard']) {
         if (reach.size !== cg.cells.length) { failures++; console.log('DISCONNECTED', cg.cells); }
       }
       if (seen.size !== n * n) { failures++; console.log('NOT A PARTITION'); }
+      // 2b. candidates never rule out the solution: on the empty board and half filled in
+      for (const keep of [0, 2]) {
+        const vals = p.solution.map((v, i) => (keep && i % keep === 0 ? v : 0));
+        const cand = E.candidates(n, p.cages, vals, new Map());
+        for (let i = 0; i < n * n; i++) if (!vals[i] && !(cand[i] & (1 << p.solution[i]))) { failures++; console.log('CANDIDATES DROP THE SOLUTION', diff, n, k, i); }
+      }
       // 3. exactly one solution, recounted with a much larger budget
       const res = referenceCount(n, p.cages, 2, 2e7);
       if (res.aborted || res.count !== 1) { failures++; console.log('NOT UNIQUE', diff, n, k, res.count, res.aborted); }

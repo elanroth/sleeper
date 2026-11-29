@@ -258,6 +258,7 @@ dialog.sheet::backdrop { background: var(--scrim, rgba(30, 20, 70, 0.3)); }
 .rowbtn, .opt { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 54px; padding: 6px 0; border: 0; border-bottom: 1px solid var(--rule); background: none; text-align: left; }
 .rowbtn { font-weight: 500; }
 .rowbtn.armed { color: var(--warm); }
+.rowbtn:disabled { opacity: 0.4; cursor: default; }
 .opt b { font-weight: 500; }
 .opt small, .rowbtn small { display: block; font-size: 0.85rem; font-weight: 400; color: var(--muted); }
 .switch {
@@ -269,6 +270,13 @@ dialog.sheet::backdrop { background: var(--scrim, rgba(30, 20, 70, 0.3)); }
 .switch:checked::after { transform: translateX(18px); }
 details.how summary { min-height: 44px; display: flex; align-items: center; font-weight: 500; cursor: pointer; }
 details.how p { max-width: 62ch; margin-bottom: 10px; font-family: var(--face); font-size: 1.02rem; line-height: 1.5; }
+.lead { font-family: var(--face); font-size: 1.12rem; line-height: 1.4; }
+.stats { margin: 0; display: grid; grid-template-columns: 1fr auto; gap: 7px 16px; font-size: 0.95rem; }
+.stats dt { color: var(--muted); }
+.stats dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; font-weight: 500; }
+.tip { padding: 12px 14px; border-radius: 10px; background: var(--same); font-size: 0.95rem; line-height: 1.45; }
+.tip b { display: block; margin-bottom: 2px; font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--purple); }
+.field { flex: none; width: 9.5em; min-height: 40px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: none; font-size: 16px; }
 .faces { display: flex; flex-direction: column; max-height: 50vh; overflow: auto; border-top: 1px solid var(--rule); }
 .face { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 9px 8px 10px; border: 0; border-bottom: 1px solid var(--rule); background: none; text-align: left; color: var(--ink); }
 .face .nm { font-size: 0.76rem; letter-spacing: 0.02em; color: var(--muted); }
@@ -400,6 +408,7 @@ details.how p { max-width: 62ch; margin-bottom: 10px; font-family: var(--face); 
       <button class="rowbtn" id="restartBtn" type="button"><span id="restartText">Restart this puzzle</span></button>
       <button class="rowbtn" id="newBtn" type="button"><span>New puzzle&hellip;</span></button>
       <button class="rowbtn" id="goHomeBtn" type="button"><span>Home screen<small>This puzzle is kept for you to continue.</small></span></button>
+      <button class="rowbtn" id="playBtn" type="button"><span>Your play<small>How you solve, a move to try, and sharing your play data.</small></span></button>
       <button class="rowbtn" id="faceBtn" type="button"><span>Typeface<small id="faceName">Avenir Next</small></span></button>
       <label class="opt" for="optFlags"><span><b>Flag slips as I go</b><small>Repeated digits and cages that miss their target turn orange.</small></span><input class="switch" type="checkbox" id="optFlags"></label>
       <label class="opt" for="optTidy"><span><b>Tidy pencil marks</b><small>Placing a digit rubs it out of the pencil marks in its row and column.</small></span><input class="switch" type="checkbox" id="optTidy"></label>
@@ -422,6 +431,22 @@ details.how p { max-width: 62ch; margin-bottom: 10px; font-family: var(--face); 
       <p>A digit already written in a cell's row or column cannot be pencilled there: the digit in the way flashes red instead.</p>
       <p>Tap a cell that holds a number to light up every other cell with the same number.</p>
     </details>
+    <div class="actions"><button class="btn" type="button" data-close>Done</button></div>
+  </div>
+</dialog>
+
+<dialog class="sheet" id="playDlg" aria-labelledby="playTitle">
+  <div class="sheet-body">
+    <h2 id="playTitle">Your play</h2>
+    <p class="lead" id="playStyle"></p>
+    <dl class="stats" id="playStats"></dl>
+    <p class="tip" id="playTip" hidden></p>
+    <div class="rows">
+      <label class="opt" for="optRecord"><span><b>Record how I play</b><small>Moves are kept on this device. Nothing is sent anywhere unless you share it.</small></span><input class="switch" type="checkbox" id="optRecord"></label>
+      <label class="opt" for="playName"><span><b>Name</b><small>Optional. Goes in the file you share.</small></span><input class="field" type="text" id="playName" maxlength="24" autocomplete="off" autocapitalize="words" spellcheck="false"></label>
+      <button class="rowbtn" id="shareBtn" type="button"><span>Share my play data<small id="shareNote"></small></span></button>
+      <button class="rowbtn" id="forgetBtn" type="button"><span id="forgetText">Delete recorded games</span></button>
+    </div>
     <div class="actions"><button class="btn" type="button" data-close>Done</button></div>
   </div>
 </dialog>
@@ -665,6 +690,28 @@ function sleeperEngine() {
     return { count: count, found: found, nodes: nodes, branches: branches, aborted: aborted };
   }
 
+  /* For a partly filled board: per cell, a bit mask of the digits that some filling of its
+     cage still allows, given the digits already placed in its row and column. This is the
+     same forcing step the solver uses, exposed so the interface can describe a move. */
+  function candidates(n, cages, values, cache) {
+    const N = n * n, rowU = new Int32Array(n), colU = new Int32Array(n), cand = new Int32Array(N);
+    for (let i = 0; i < N; i++) if (values[i]) { rowU[(i / n) | 0] |= 1 << values[i]; colU[i % n] |= 1 << values[i]; }
+    for (const cg of cages) {
+      const cells = cg.cells, s = cells.length, key = cg.op + cg.target + ':' + cells.join(',');
+      let f = cache ? cache.get(key) : null;
+      if (!f) { f = cageFillings(n, cg); if (cache) cache.set(key, f); }
+      for (let o = 0; o < f.length; o += s) {
+        let fits = true;
+        for (let j = 0; j < s; j++) {
+          const i = cells[j], v = f[o + j];
+          if (values[i] ? values[i] !== v : ((rowU[(i / n) | 0] | colU[i % n]) & (1 << v))) { fits = false; break; }
+        }
+        if (fits) for (let j = 0; j < s; j++) if (!values[cells[j]]) cand[cells[j]] |= 1 << f[o + j];
+      }
+    }
+    return cand;
+  }
+
   function generate(opts) {
     const n = Math.max(3, Math.min(9, opts.n | 0));
     const diff = PROFILES[opts.diff] ? opts.diff : 'medium';
@@ -796,7 +843,7 @@ function sleeperEngine() {
     return { n: n, diff: diff, seed: seed, solution: pick.sol, cages: pick.cages, score: pick.score, tries: tries, relaxed: relaxed, ms: Date.now() - t0 };
   }
 
-  return { generate: generate, countSolutions: countSolutions, satisfied: satisfied, latinSquare: latinSquare, mulberry32: mulberry32 };
+  return { generate: generate, countSolutions: countSolutions, candidates: candidates, satisfied: satisfied, latinSquare: latinSquare, mulberry32: mulberry32 };
 }
 </script>
 
@@ -837,7 +884,7 @@ function sleeperEngine() {
     { id: 'marker', name: 'Marker Felt', stack: '"Marker Felt", "Comic Sans MS", cursive' }
   ];
   const DEFAULT_FACE = 'avenir';
-  const settings = Object.assign({ theme: 'auto', flags: true, tidy: true, clock: true, n: 6, diff: 'medium', face: DEFAULT_FACE, facePicked: false, tips: 0 }, store.get('sleeper.settings', {}));
+  const settings = Object.assign({ theme: 'auto', flags: true, tidy: true, clock: true, n: 6, diff: 'medium', face: DEFAULT_FACE, facePicked: false, tips: 0, record: true, name: '' }, store.get('sleeper.settings', {}));
   const bests = store.get('sleeper.bests', {}) || {};
   /* Stored settings are only ever trusted after being pinned to known values. */
   if (['auto', 'light', 'dark'].indexOf(settings.theme) < 0) settings.theme = 'auto';
@@ -847,6 +894,14 @@ function sleeperEngine() {
   settings.facePicked = settings.facePicked === true;
   if (!settings.facePicked || !FACES.some(function (f) { return f.id === settings.face; })) settings.face = DEFAULT_FACE;
   settings.tips = settings.tips | 0;
+  settings.record = settings.record !== false;
+  settings.name = typeof settings.name === 'string' ? settings.name.slice(0, 24) : '';
+  /* Recorded games: kept on this device, and only ever leave it through Share in Your play. */
+  let played = store.get('sleeper.played', []);
+  if (!Array.isArray(played)) played = [];
+  function newId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
+  let device = store.get('sleeper.device', '');
+  if (typeof device !== 'string' || !device) { device = newId(); store.set('sleeper.device', device); }
 
   const app = $('app'), stage = $('stage'), board = $('board'), cellsEl = $('cells'), digitsEl = $('digits');
   let game = null, sel = -1, undo = [], wrong = new Set(), busy = false;
@@ -855,6 +910,7 @@ function sleeperEngine() {
   let marking = false, group = new Set(), groupDirty = false;
   let cageOf = [], cellEls = [], valEls = [], noteEls = [], tagEls = [], noteKey = [], keyEls = [];
   let lastTick = performance.now(), ticks = 0, toastTimer = 0, flashTimer = 0, lastTap = { i: -1, t: 0 };
+  let fillCache = new Map();
 
   /* Type inside the board is sized from the board's real width. */
   function measure() {
@@ -913,6 +969,7 @@ function sleeperEngine() {
     board.classList.toggle('solved', false);
     cageOf = new Array(N);
     game.cages.forEach(function (cg, k) { cg.cells.forEach(function (i) { cageOf[i] = k; }); });
+    fillCache = new Map();
 
     cellsEl.textContent = '';
     cellEls = []; valEls = []; noteEls = []; tagEls = []; noteKey = new Array(N).fill(null);
@@ -1014,6 +1071,62 @@ function sleeperEngine() {
     $('hintBtn').disabled = marking || game.done;
   }
 
+  /* ---- the record of play ----
+     Each game keeps a log of what was done and when: [tenths of a second, kind, ...].
+       v  cell, digit (0 = cleared), how, candidates, right   a digit written
+       n  cells, digit, 1 = added / 0 = removed               pencil marks
+       b  digit                                               a pencil mark refused
+       e  cell or cells   u   h  cell   c  wrong count        erase, undo, hint, check
+     `how` says what the board allowed when the digit went in:
+       g  a one-cell cage              s  the only digit left for that cell
+       l  the only cell left for that digit in its row or column
+       o  neither: further reasoning, or a guess              x  already ruled out */
+  function logEv(ev) {
+    if (!settings.record || !game) return;
+    if (!Array.isArray(game.log)) game.log = [];
+    if (game.log.length >= 3000) return;
+    ev.unshift(Math.round(game.elapsed / 100));
+    game.log.push(ev);
+  }
+  function bits(m) { let c = 0; while (m) { m &= m - 1; c++; } return c; }
+  function classify(i, v) {
+    const n = game.n;
+    if (game.cages[cageOf[i]].cells.length === 1) return ['g', 1];
+    let cand;
+    const vals = game.values.slice();
+    vals[i] = 0;
+    try { cand = E.candidates(n, game.cages, vals, fillCache); } catch (e) { return ['o', 0]; }
+    const bit = 1 << v, k = bits(cand[i]);
+    if (!(cand[i] & bit)) return ['x', k];
+    if (cand[i] === bit) return ['s', 1];
+    const r = (i / n) | 0, c = i % n;
+    let inRow = false, inCol = false;
+    for (let q = 0; q < n; q++) {
+      const a = r * n + q, b = q * n + c;
+      if (a !== i && !vals[a] && (cand[a] & bit)) inRow = true;
+      if (b !== i && !vals[b] && (cand[b] & bit)) inCol = true;
+    }
+    return [inRow && inCol ? 'o' : 'l', k];
+  }
+  function savePlayed() {
+    while (played.length > 150) played.shift();
+    while (played.length > 1 && JSON.stringify(played).length > 2000000) played.shift();
+    store.set('sleeper.played', played);
+  }
+  /* Files the open game under its id, replacing an earlier copy of the same game. */
+  function archive() {
+    if (!settings.record || !game || !Array.isArray(game.log)) return;
+    if (!game.log.some(function (e) { return e[1] === 'v' || e[1] === 'n'; })) return;
+    const rec = {
+      id: game.gid, at: game.at, n: game.n, diff: game.diff, seed: game.seed,
+      cages: game.cages.map(function (cg) { return [cg.op, cg.target, cg.cells]; }),
+      solution: game.solution.join(''), ms: Math.round(game.elapsed), hints: game.hints, done: game.done, log: game.log
+    };
+    const at = played.findIndex(function (x) { return x && x.id === rec.id; });
+    if (at >= 0) played[at] = rec; else played.push(rec);
+    savePlayed();
+  }
+
   /* ---- moves ---- */
   function setValue(i, nv, rec) {
     game.values[i] = nv;
@@ -1032,13 +1145,19 @@ function sleeperEngine() {
   function locked(i) { return game.hinted.indexOf(i) >= 0; }
   function remember(rec) { undo.push(rec); if (undo.length > 400) undo.shift(); }
   function enter(v) {
+    lastTap.i = -1;   /* anything between two taps means they are not a double tap */
     if (!ready()) return;
     if (marking) { pencil(v); return; }
     if (sel < 0) { toast('Tap a cell first'); return; }
     const i = sel;
     if (locked(i)) return;
     const rec = { i: i, v: game.values[i], m: game.notes[i], others: [] };
-    setValue(i, game.values[i] === v ? 0 : v, rec);
+    const nv = game.values[i] === v ? 0 : v;
+    if (settings.record) {
+      if (nv) { const how = classify(i, nv); logEv(['v', i, nv, how[0], how[1], nv === game.solution[i] ? 1 : 0]); }
+      else logEv(['v', i, 0]);
+    }
+    setValue(i, nv, rec);
     remember(rec);
     after();
   }
@@ -1067,15 +1186,17 @@ function sleeperEngine() {
       const b = game.notes[i] & bit ? [] : blockers(i, v);   /* a mark already there can always come out */
       if (b.length) b.forEach(function (j) { clash.add(j); }); else cells.push(i);
     });
-    if (clash.size) flash(Array.from(clash));
+    if (clash.size) { flash(Array.from(clash)); logEv(['b', v]); }
     if (!cells.length) return;
     const all = cells.every(function (i) { return game.notes[i] & bit; });
+    logEv(['n', cells.slice(), v, all ? 0 : 1]);
     remember({ group: cells.map(function (i) { return [i, game.notes[i]]; }) });
     cells.forEach(function (i) { if (all) game.notes[i] &= ~bit; else game.notes[i] |= bit; });
     groupDirty = true;
     after();
   }
   function toggleMark() {
+    lastTap.i = -1;
     if (!ready()) return;
     marking = !marking;
     if (marking) {
@@ -1090,10 +1211,12 @@ function sleeperEngine() {
     paint();
   }
   function erase() {
+    lastTap.i = -1;
     if (!ready()) return;
     if (marking) {
       const cells = chosen().filter(function (i) { return game.notes[i]; });
       if (!cells.length) return;
+      logEv(['e', cells.slice()]);
       remember({ group: cells.map(function (i) { return [i, game.notes[i]]; }) });
       cells.forEach(function (i) { game.notes[i] = 0; });
       groupDirty = true;
@@ -1103,12 +1226,15 @@ function sleeperEngine() {
     if (sel < 0 || locked(sel)) return;
     const i = sel;
     if (!game.values[i] && !game.notes[i]) return;
+    logEv(['e', i]);
     undo.push({ i: i, v: game.values[i], m: game.notes[i], others: [] });
     if (game.values[i]) { game.values[i] = 0; wrong.delete(i); } else game.notes[i] = 0;
     after();
   }
   function undoMove() {
+    lastTap.i = -1;
     if (!ready()) return;
+    if (undo.length) logEv(['u']);
     while (undo.length) {
       const rec = undo.pop();
       if (rec.group) { rec.group.forEach(function (o) { game.notes[o[0]] = o[1]; }); break; }
@@ -1124,6 +1250,7 @@ function sleeperEngine() {
     after();
   }
   function hint() {
+    lastTap.i = -1;
     if (!ready() || marking) return;
     const v = game.values, s = game.solution;
     let i = sel;
@@ -1133,6 +1260,7 @@ function sleeperEngine() {
       if (!open.length) return;
       i = open[(Math.random() * open.length) | 0];
     }
+    logEv(['h', i]);
     const rec = { i: i, v: v[i], m: game.notes[i], others: [], hint: true };
     setValue(i, s[i], rec);
     game.hinted.push(i); game.hints++;
@@ -1144,12 +1272,15 @@ function sleeperEngine() {
     if (!ready()) return;
     wrong = new Set();
     game.values.forEach(function (x, i) { if (x && x !== game.solution[i]) wrong.add(i); });
+    logEv(['c', wrong.size]);
     paint();
     toast(wrong.size ? (wrong.size === 1 ? '1 digit to rethink' : wrong.size + ' digits to rethink') : 'No mistakes so far');
   }
   function restart() {
     if (!game || busy) return;
     const N = game.n * game.n;
+    archive();   /* the attempt so far is kept; the fresh start is recorded as its own game */
+    game.gid = newId(); game.at = new Date().toISOString(); game.log = [];
     game.values = new Array(N).fill(0); game.notes = new Array(N).fill(0);
     game.hinted = []; game.hints = 0; game.elapsed = 0; game.done = false;
     sel = -1; undo = []; wrong = new Set(); marking = false; group = new Set();
@@ -1169,7 +1300,7 @@ function sleeperEngine() {
     }
     sel = -1; marking = false; group = new Set();
     board.classList.add('solved');
-    paint(); drawClock(); save();
+    paint(); drawClock(); save(); archive();
     $('doneTitle').textContent = 'Solved in ' + fmt(game.elapsed);
     $('doneLine').textContent = label(game.n, game.diff) + (clean ? ', no hints.' : game.hints === 1 ? ', with 1 hint.' : ', with ' + game.hints + ' hints.');
     $('doneBest').textContent = bestLine;
@@ -1222,9 +1353,11 @@ function sleeperEngine() {
     settings.n = n; settings.diff = diff; saveSettings();
     requestPuzzle({ n: n, diff: diff, seed: (Math.random() * 4294967296) >>> 0 }).then(function (p) {
       const N = p.n * p.n;
+      archive();   /* an unfinished puzzle being replaced is still part of the record */
       game = {
         n: p.n, diff: p.diff, seed: p.seed, solution: p.solution, cages: p.cages,
-        values: new Array(N).fill(0), notes: new Array(N).fill(0), hinted: [], hints: 0, elapsed: 0, done: false
+        values: new Array(N).fill(0), notes: new Array(N).fill(0), hinted: [], hints: 0, elapsed: 0, done: false,
+        gid: newId(), at: new Date().toISOString(), log: []
       };
       sel = -1; undo = []; wrong = new Set(); marking = false; group = new Set();
       busy = false;
@@ -1263,6 +1396,9 @@ function sleeperEngine() {
     if (['easiest', 'easy', 'medium', 'hard'].indexOf(g.diff) < 0) g.diff = 'medium';
     g.hinted = g.hinted.filter(function (i) { return i === (i | 0) && i >= 0 && i < N; });
     g.elapsed = +g.elapsed || 0; g.hints = +g.hints || 0; g.done = !!g.done;
+    if (typeof g.gid !== 'string' || !g.gid) g.gid = newId();
+    if (typeof g.at !== 'string') g.at = new Date().toISOString();
+    if (!Array.isArray(g.log)) g.log = [];
     return true;
   }
 
@@ -1398,6 +1534,110 @@ function sleeperEngine() {
     $('faces').appendChild(b);
   });
   $('faceBtn').addEventListener('click', function () { $('menuDlg').close(); openDlg($('faceDlg')); });
+
+  /* ---- Your play: what the record shows, worked out on this device ---- */
+  function summarise() {
+    const t = { games: 0, solved: 0, placed: 0, right: 0, g: 0, s: 0, l: 0, o: 0, x: 0, marks: 0, markGames: 0, undos: 0, hints: 0, checks: 0, gaps: [] };
+    played.forEach(function (rec) {
+      if (!rec || !Array.isArray(rec.log)) return;
+      t.games++; if (rec.done) t.solved++;
+      t.hints += rec.hints | 0;
+      let last = -1, usedMarks = false;
+      rec.log.forEach(function (e) {
+        if (!Array.isArray(e)) return;
+        if (e[1] === 'v' && e[3] > 0) {
+          t.placed++; if (e[6]) t.right++;
+          if (e[4] in t) t[e[4]]++;
+          if (last >= 0 && e[0] - last < 3000) t.gaps.push(e[0] - last);
+          last = e[0];
+        } else if (e[1] === 'n' && e[4]) { t.marks += Array.isArray(e[2]) ? e[2].length : 1; usedMarks = true; }
+        else if (e[1] === 'u') t.undos++;
+        else if (e[1] === 'c') t.checks++;
+      });
+      if (usedMarks) t.markGames++;
+    });
+    t.gaps.sort(function (a, b) { return a - b; });
+    t.pace = t.gaps.length ? t.gaps[t.gaps.length >> 1] / 10 : 0;
+    return t;
+  }
+  function pct(a, b) { return b ? Math.round(100 * a / b) + '%' : '–'; }
+  function drawPlay() {
+    archive();
+    const t = summarise(), rows = [], reasoned = t.s + t.l + t.o + t.x;
+    let style = '', tip = '';
+    if (!t.placed) {
+      style = settings.record ? 'Nothing recorded yet. Play a puzzle and this page fills in.' : 'Recording is off, so there is nothing to show.';
+    } else {
+      const perMove = t.marks / t.placed, acc = t.right / t.placed;
+      const pencil = perMove >= 1 ? 'You pencil first: about ' + perMove.toFixed(1) + ' marks for every digit you write.'
+        : perMove <= 0.1 ? 'You go straight to ink and hardly pencil at all.'
+        : 'You pencil when it helps: about ' + perMove.toFixed(1) + ' marks for every digit you write.';
+      const care = acc >= 0.97 ? ' You are careful: almost every digit is right the first time.'
+        : acc < 0.88 ? ' You try things out: about one digit in ' + Math.max(2, Math.round(1 / (1 - acc))) + ' gets changed later.' : '';
+      style = pencil + care;
+      rows.push(['Games recorded', t.games + (t.solved < t.games ? ' (' + t.solved + ' solved)' : '')]);
+      rows.push(['Digits written', String(t.placed)]);
+      rows.push(['Right the first time', pct(t.right, t.placed)]);
+      rows.push(['Only digit the cell could take', pct(t.s, reasoned)]);
+      rows.push(['Only cell left in its row or column', pct(t.l, reasoned)]);
+      rows.push(['Further reasoning, or a guess', pct(t.o + t.x, reasoned)]);
+      if (t.pace) rows.push(['Typical time between digits', t.pace < 10 ? t.pace.toFixed(1) + ' s' : Math.round(t.pace) + ' s']);
+      rows.push(['Undos, hints, checks', t.undos + ', ' + t.hints + ', ' + t.checks]);
+      /* One move to try, chosen from what the record shows least of. */
+      if (reasoned >= 20 && t.l / reasoned < 0.08) tip = 'Scan a row for a missing digit. Ask where it can still go: if every cell but one is ruled out by its cage or its column, the digit goes there, even when that cell still looks open.';
+      else if (acc < 0.9) tip = 'Before writing in a cage, list every way to make its target. A 3-cell 6+ can only be 1, 2, 3 in some order, so no other digit belongs in it.';
+      else if (perMove <= 0.1 && reasoned && (t.o + t.x) / reasoned > 0.3) tip = 'Pencil pairs. When a two-cell cage in one row can only be, say, 2 and 5, mark both cells. Those two digits are then spoken for and come out of the rest of that row.';
+      else tip = 'Use what a row adds up to. Every row and column of a ' + (game ? game.n : 6) + '-wide board sums to ' + ((game ? game.n : 6) * ((game ? game.n : 6) + 1) / 2) + ', so when cages cover all but one cell of a line, that cell is the total minus the cage targets.';
+    }
+    $('playStyle').textContent = style;
+    const dl = $('playStats');
+    dl.textContent = '';
+    rows.forEach(function (r) {
+      const dt = document.createElement('dt'), dd = document.createElement('dd');
+      dt.textContent = r[0]; dd.textContent = r[1];
+      dl.appendChild(dt); dl.appendChild(dd);
+    });
+    const tp = $('playTip');
+    tp.hidden = !tip; tp.textContent = '';
+    if (tip) { const b = document.createElement('b'); b.textContent = 'A move to try'; tp.appendChild(b); tp.appendChild(document.createTextNode(tip)); }
+    $('optRecord').checked = settings.record;
+    $('playName').value = settings.name;
+    $('shareNote').textContent = played.length ? (played.length === 1 ? '1 game' : played.length + ' games') + ' in one file, to send however you like.' : 'Nothing recorded yet.';
+    $('shareBtn').disabled = !played.length;
+    $('forgetBtn').hidden = !played.length;
+    $('forgetBtn').classList.remove('armed'); $('forgetText').textContent = 'Delete recorded games';
+  }
+  $('playBtn').addEventListener('click', function () { $('menuDlg').close(); drawPlay(); openDlg($('playDlg')); });
+  $('optRecord').addEventListener('change', function (e) { settings.record = e.target.checked; saveSettings(); });
+  $('playName').addEventListener('change', function (e) { settings.name = e.target.value.trim().slice(0, 24); saveSettings(); });
+  $('playName').addEventListener('keydown', function (e) { e.stopPropagation(); });
+  $('forgetBtn').addEventListener('click', function () {
+    const b = $('forgetBtn');
+    if (!b.classList.contains('armed')) { b.classList.add('armed'); $('forgetText').textContent = 'Tap again to delete every recorded game'; return; }
+    played = []; savePlayed();
+    if (game) game.log = [];
+    save(); drawPlay();
+  });
+  /* Sharing is the only way the record leaves the device: one file through the share sheet,
+     or a download where there is no share sheet. */
+  $('shareBtn').addEventListener('click', function () {
+    archive();
+    settings.name = $('playName').value.trim().slice(0, 24); saveSettings();
+    const day = new Date().toISOString().slice(0, 10), name = 'sleeper-play-' + day + '.json';
+    const text = JSON.stringify({ app: 'sleeper', format: 1, device: device, name: settings.name, exported: new Date().toISOString(), games: played });
+    let file = null;
+    try { file = new File([text], name, { type: 'application/json' }); } catch (e) { file = null; }
+    if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file], title: 'Sleeper play data' }).catch(function () { /* share sheet dismissed */ });
+      return;
+    }
+    try {
+      const url = URL.createObjectURL(new Blob([text], { type: 'application/json' })), a = document.createElement('a');
+      a.href = url; a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+    } catch (e) { toast('This browser cannot save the file'); }
+  });
   $('nextBtn').addEventListener('click', function () { $('doneDlg').close(); newGame(game.n, game.diff); });
   $('changeBtn').addEventListener('click', function () { $('doneDlg').close(); openNew(); });
 
