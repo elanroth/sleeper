@@ -17,13 +17,14 @@
 <style>
 /* Layout: one screen with as little on it as possible. A square board, a row of loose
    digits under it (beside it on a wide screen), and a few quiet words for the tools.
-   Colour is the Hub's paper and purple; green belongs to pencil marks alone. */
+   Colour is the Hub's paper and purple; green belongs to pencil marks alone.
+   The app opens on a home screen: continue the open puzzle or pick a new one. */
 :root {
   --paper: #fbfaf6; --ink: #1b1826; --muted: #8d8899; --rule: #e8e4dc; --line: #d6d1c7;
   --wall: #3d2e80; --purple: #4a3590; --on-purple: #fbfaf6;
   --same: #e6dff6; --sel: #cfc2ef;
   --green: #2f8f5b; --green-soft: #dcefe2; --on-green: #fbfaf6;
-  --warm: #c2410c; --warm-soft: #fbe6da;
+  --warm: #c2410c; --warm-soft: #fbe6da; --flash: #f4a587; --note-sel: #1c6a41;
   --track-off: #d6d1c6; --track-on: #4a3590; --knob: #fffefb;
   --scrim: rgba(41, 29, 95, 0.3); --shadow: rgba(41, 29, 95, 0.18);
   /* --face and --face-k (a size correction per typeface) follow the Typeface choice. */
@@ -38,7 +39,7 @@
     --wall: #b6a8ea; --purple: #c3b5f0; --on-purple: #1f1b33;
     --same: #3a345d; --sel: #564b96;
     --green: #74c895; --green-soft: #2b4737; --on-green: #17231c;
-    --warm: #ff9c6b; --warm-soft: #4d2e21;
+    --warm: #ff9c6b; --warm-soft: #4d2e21; --flash: #9a4424; --note-sel: #b4ecc9;
     --track-off: #4d4769; --track-on: #8f7fd6; --knob: #efeaf8;
     --scrim: rgba(10, 8, 20, 0.5); --shadow: rgba(0, 0, 0, 0.4);
     color-scheme: dark;
@@ -49,7 +50,7 @@
   --wall: #b6a8ea; --purple: #c3b5f0; --on-purple: #1f1b33;
   --same: #3a345d; --sel: #564b96;
   --green: #74c895; --green-soft: #2b4737; --on-green: #17231c;
-  --warm: #ff9c6b; --warm-soft: #4d2e21;
+  --warm: #ff9c6b; --warm-soft: #4d2e21; --flash: #9a4424; --note-sel: #b4ecc9;
   --track-off: #4d4769; --track-on: #8f7fd6; --knob: #efeaf8;
   --scrim: rgba(10, 8, 20, 0.5); --shadow: rgba(0, 0, 0, 0.4);
   color-scheme: dark;
@@ -80,6 +81,8 @@ button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; c
 /* ---- top line ---- */
 .bar { flex: none; display: flex; align-items: center; gap: 6px; min-height: 46px; }
 .brand { margin: 0; font-family: var(--face); font-size: 1.3rem; font-weight: 700; letter-spacing: -0.02em; }
+.brand button { min-height: 40px; padding: 0; border: 0; border-radius: 6px; background: none; font: inherit; letter-spacing: inherit; }
+.brand button:active { color: var(--purple); }
 .chip {
   display: inline-flex; align-items: center; gap: 3px; min-height: 40px; padding: 0 8px;
   border: 0; border-radius: 6px; background: none;
@@ -102,9 +105,11 @@ svg.line { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: ro
   /* --cell and --bw (cell and board width in px) are kept current by the script. */
   --n: 6; --ncols: 3; --cell: 56px; --bw: 340px;
   --wallw: clamp(1.5px, calc(var(--bw) * 0.0055), 2.5px);
+  --tag: clamp(9px, calc(var(--cell) * 0.22 * var(--face-k)), 22px);
   position: relative;
   width: min(92vw, 56vh, 680px); height: min(92vw, 56vh, 680px);   /* browsers without container units */
-  width: min(100cqw, 100cqh, 680px); height: min(100cqw, 100cqh, 680px);
+  /* Upright, the board takes the height on offer: cells grow up to 1.6 times as tall as wide. */
+  width: min(100cqw, 100cqh, 680px); height: min(100cqh, calc(min(100cqw, 100cqh, 680px) * 1.6));
   border: var(--wallw) solid var(--wall); border-radius: 2px;
   background: var(--paper); overflow: hidden; transition: opacity 0.15s;
 }
@@ -126,25 +131,33 @@ svg.line { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: ro
 .tag {
   position: absolute; top: 5%; left: 8%;
   font-weight: 600; line-height: 1.1; white-space: nowrap; font-variant-numeric: lining-nums;
-  font-size: clamp(9px, calc(var(--cell) * 0.22 * var(--face-k)), 22px);
+  font-size: var(--tag);
   color: var(--purple); pointer-events: none;
 }
 .tag.ok { color: var(--muted); font-weight: 400; }
 .tag.bad { color: var(--warm); }
 .val {
-  position: absolute; inset: 20% 0 0 0; display: grid; place-items: center;
+  position: absolute; inset: calc(var(--tag) * 0.9) 0 0 0; display: grid; place-items: center;
   font-size: calc(var(--cell) * 0.54 * var(--face-k)); line-height: 1; font-variant-numeric: lining-nums; pointer-events: none;
 }
 .cell.hinted .val { color: var(--purple); }
 .cell.dup .val { color: var(--warm); }
 .cell.wrong .val { color: var(--warm); text-decoration: line-through; text-decoration-thickness: 0.06em; }
 .notes {
-  position: absolute; inset: 34% 6% 5% 6%;
+  position: absolute; inset: calc(var(--tag) * 1.3 + 5%) 5% 5% 5%;
   display: grid; grid-template-columns: repeat(var(--ncols), 1fr); align-content: space-around; justify-items: center;
-  font-size: clamp(7.5px, calc(var(--cell) * 0.2 * var(--face-k)), 19px); line-height: 1; font-variant-numeric: lining-nums;
+  font-size: clamp(8.5px, calc(var(--cell) * 0.235 * var(--face-k)), 21px); font-weight: 500; line-height: 1; font-variant-numeric: lining-nums;
   color: var(--green); pointer-events: none;
 }
 .notes i { font-style: normal; min-height: 1em; }
+/* Pencil marks keep their contrast on a shaded cell, and the ones that match the
+   number being followed stand out. */
+.cell.sel .notes, .cell.same .notes { color: var(--note-sel); }
+.notes i.hit { color: var(--purple); font-weight: 800; }
+/* A pencil mark that cannot go in: the digit already in that row or column flashes. */
+@keyframes flash { 18%, 62% { background: var(--flash); } 40% { background: var(--warm-soft); } }
+.cell.flash { animation: flash 0.75s ease both; }
+.cell.flash .val { color: var(--warm); }
 .walls { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .walls path { fill: none; stroke: var(--wall); stroke-linecap: square; vector-effect: non-scaling-stroke; stroke-width: var(--wallw); }
 @keyframes wave { 0% { background: var(--paper); } 40% { background: var(--sel); } 100% { background: var(--paper); } }
@@ -178,6 +191,20 @@ svg.line { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: ro
 }
 .pencil svg { width: 21px; height: 21px; }
 .pencil[aria-pressed="true"] { background: var(--green); color: var(--on-green); }
+
+/* ---- home ---- */
+.app[data-view="home"] .bar, .app[data-view="home"] .play, .app:not([data-view="home"]) .home { display: none; }
+.home { flex: 1; min-height: 0; display: flex; overflow: auto; -webkit-overflow-scrolling: touch; }
+.home-in { width: 100%; max-width: 440px; margin: auto; padding-block: 16px 28px; display: flex; flex-direction: column; gap: 26px; }
+.home-title { margin: 0; font-family: var(--face); font-size: clamp(2.8rem, 13vw, 3.8rem); font-weight: 700; letter-spacing: -0.035em; line-height: 1; }
+.home-sub { margin: 10px 0 0; font-family: var(--face); font-style: italic; font-size: 1.08rem; color: var(--purple); text-wrap: balance; }
+.home form { display: flex; flex-direction: column; gap: 18px; }
+.home .btn { flex: none; width: 100%; }
+.resume { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-height: 62px; }
+.resume b { font-family: var(--face); font-size: 1.15rem; font-weight: 600; }
+.resume small { font-size: 0.85rem; font-variant-numeric: tabular-nums; opacity: 0.8; }
+.home .fine:empty { display: none; }
+.home-links { display: flex; justify-content: center; margin-top: -8px; }
 
 @media (min-width: 560px) and (min-aspect-ratio: 11/10) {
   .play { flex-direction: row; gap: 28px; }
@@ -251,14 +278,50 @@ details.how p { max-width: 62ch; margin-bottom: 10px; font-family: var(--face); 
 
 @media (prefers-reduced-motion: reduce) {
   .board.solved .cell { animation: none; }
+  .cell.flash { animation: none; background: var(--flash); }
   .board, .key, .pencil, .switch, .switch::after { transition: none; }
 }
 </style>
 </head>
 <body>
-<div class="app">
+<div class="app" id="app" data-view="home">
+  <section class="home" id="home" aria-labelledby="homeTitle">
+    <div class="home-in">
+      <div>
+        <h1 class="home-title" id="homeTitle">Sleeper</h1>
+        <p class="home-sub">Arithmetic cage puzzles, each with exactly one solution.</p>
+      </div>
+      <button class="btn primary resume" id="resumeBtn" type="button" hidden><b>Continue</b><small id="resumeText"></small></button>
+      <form id="homeForm">
+        <fieldset class="seg">
+          <legend>Grid</legend>
+          <div class="opts num">
+            <input type="radio" name="hsize" id="hsize3" value="3"><label for="hsize3">3</label>
+            <input type="radio" name="hsize" id="hsize4" value="4"><label for="hsize4">4</label>
+            <input type="radio" name="hsize" id="hsize5" value="5"><label for="hsize5">5</label>
+            <input type="radio" name="hsize" id="hsize6" value="6"><label for="hsize6">6</label>
+            <input type="radio" name="hsize" id="hsize7" value="7"><label for="hsize7">7</label>
+            <input type="radio" name="hsize" id="hsize8" value="8"><label for="hsize8">8</label>
+            <input type="radio" name="hsize" id="hsize9" value="9"><label for="hsize9">9</label>
+          </div>
+        </fieldset>
+        <fieldset class="seg">
+          <legend>Difficulty</legend>
+          <div class="opts">
+            <input type="radio" name="hdiff" id="hdiffEasy" value="easy"><label for="hdiffEasy">Easy</label>
+            <input type="radio" name="hdiff" id="hdiffMedium" value="medium"><label for="hdiffMedium">Medium</label>
+            <input type="radio" name="hdiff" id="hdiffHard" value="hard"><label for="hdiffHard">Hard</label>
+          </div>
+        </fieldset>
+        <p class="fine" id="homeNote"></p>
+        <button class="btn primary" type="submit" id="homeStart">New puzzle</button>
+      </form>
+      <div class="home-links"><button class="tool" id="homeMenuBtn" type="button" aria-haspopup="dialog">settings and how to play</button></div>
+    </div>
+  </section>
+
   <header class="bar">
-    <h1 class="brand">Sleeper</h1>
+    <h1 class="brand"><button id="homeBtn" type="button" aria-label="Sleeper: back to the home screen">Sleeper</button></h1>
     <button class="chip" id="chip" type="button" aria-haspopup="dialog" aria-label="Change grid size or difficulty">
       <span id="chipText">6&times;6 medium</span>
       <svg class="line" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
@@ -334,6 +397,7 @@ details.how p { max-width: 62ch; margin-bottom: 10px; font-family: var(--face); 
       <button class="rowbtn" id="checkBtn" type="button"><span>Check for mistakes<small>Marks every digit that is not in the solution.</small></span></button>
       <button class="rowbtn" id="restartBtn" type="button"><span id="restartText">Restart this puzzle</span></button>
       <button class="rowbtn" id="newBtn" type="button"><span>New puzzle&hellip;</span></button>
+      <button class="rowbtn" id="goHomeBtn" type="button"><span>Home screen<small>This puzzle is kept for you to continue.</small></span></button>
       <button class="rowbtn" id="faceBtn" type="button"><span>Typeface<small id="faceName">Avenir Next</small></span></button>
       <label class="opt" for="optFlags"><span><b>Flag slips as I go</b><small>Repeated digits and cages that miss their target turn orange.</small></span><input class="switch" type="checkbox" id="optFlags"></label>
       <label class="opt" for="optTidy"><span><b>Tidy pencil marks</b><small>Placing a digit rubs it out of the pencil marks in its row and column.</small></span><input class="switch" type="checkbox" id="optTidy"></label>
@@ -352,7 +416,8 @@ details.how p { max-width: 62ch; margin-bottom: 10px; font-family: var(--face); 
       <p>Fill the grid so that every row and every column holds each digit exactly once: 1 to 6 on a 6&times;6 board, 1 to 9 on a 9&times;9.</p>
       <p>Each outlined cage carries a target and a sign. The digits inside must make the target with that sign. Add them for +, multiply them for &times;. The &minus; and &divide; cages always have two cells: take the difference or the quotient, in either order.</p>
       <p>A cage with no sign is a single cell, so write its number in. A digit may repeat inside a cage as long as the repeats sit in different rows and columns.</p>
-      <p>The green pencil is for possibilities. Tap it, tap one or more empty cells, then tap digits: each digit is pencilled into every cell you chose. Tap the pencil again to go back to writing answers.</p>
+      <p>The green pencil is for possibilities. Tap it, tap one or more empty cells, then tap digits: each digit is pencilled into every cell you chose. Tap the pencil again to go back to writing answers. Tapping an empty cell twice quickly does the same as the pencil, starting with that cell.</p>
+      <p>A digit already written in a cell's row or column cannot be pencilled there: the digit in the way flashes red instead.</p>
       <p>Tap a cell that holds a number to light up every other cell with the same number.</p>
     </details>
     <div class="actions"><button class="btn" type="button" data-close>Done</button></div>
@@ -774,13 +839,13 @@ function sleeperEngine() {
   if (!settings.facePicked || !FACES.some(function (f) { return f.id === settings.face; })) settings.face = DEFAULT_FACE;
   settings.tips = settings.tips | 0;
 
-  const stage = $('stage'), board = $('board'), cellsEl = $('cells'), digitsEl = $('digits');
+  const app = $('app'), stage = $('stage'), board = $('board'), cellsEl = $('cells'), digitsEl = $('digits');
   let game = null, sel = -1, undo = [], wrong = new Set(), busy = false;
   /* Pencil mode: `group` is the set of cells chosen to take pencil marks. Once digits
      have gone in (`groupDirty`), the next cell tapped starts a new group. */
   let marking = false, group = new Set(), groupDirty = false;
   let cageOf = [], cellEls = [], valEls = [], noteEls = [], tagEls = [], noteKey = [], keyEls = [];
-  let lastTick = performance.now(), ticks = 0, toastTimer = 0;
+  let lastTick = performance.now(), ticks = 0, toastTimer = 0, flashTimer = 0, lastTap = { i: -1, t: 0 };
 
   /* Type inside the board is sized from the board's real width. */
   function measure() {
@@ -916,13 +981,14 @@ function sleeperEngine() {
       el.classList.toggle('wrong', wrong.has(i));
       el.classList.toggle('hinted', game.hinted.indexOf(i) >= 0);
       valEls[i].textContent = v[i] || '';
-      const key = v[i] ? 0 : game.notes[i];
+      const marks = v[i] ? 0 : game.notes[i], key = marks ? marks | (sv << 10) : 0;
       if (noteKey[i] !== key) {
         noteKey[i] = key;
         noteEls[i].textContent = '';
-        if (key) for (let d = 1; d <= n; d++) {
+        if (marks) for (let d = 1; d <= n; d++) {
           const s = document.createElement('i');
-          s.textContent = key & (1 << d) ? d : '';
+          s.textContent = marks & (1 << d) ? d : '';
+          if (d === sv && (marks & (1 << d))) s.className = 'hit';
           noteEls[i].appendChild(s);
         }
       }
@@ -969,11 +1035,32 @@ function sleeperEngine() {
   }
   /* The empty cells currently chosen for pencil marks. */
   function chosen() { return Array.from(group).filter(function (i) { return !game.values[i] && !locked(i); }); }
-  /* A digit goes into every chosen cell, or comes out of them if they all have it already. */
+  /* The cells in i's row and column that already hold the digit v. */
+  function blockers(i, v) {
+    const n = game.n, r = (i / n) | 0, c = i % n, out = [];
+    for (let k = 0; k < n; k++) [r * n + k, k * n + c].forEach(function (j) { if (j !== i && game.values[j] === v) out.push(j); });
+    return out;
+  }
+  function flash(cells) {
+    cells.forEach(function (i) { cellEls[i].classList.remove('flash'); });
+    void board.offsetWidth;   /* so a repeat tap restarts the animation */
+    cells.forEach(function (i) { cellEls[i].classList.add('flash'); });
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(function () { cellEls.forEach(function (el) { el.classList.remove('flash'); }); }, 800);
+  }
+  /* A digit goes into every chosen cell, or comes out of them if they all have it already.
+     It is refused in a cell whose row or column already holds it; that digit flashes. */
   function pencil(v) {
-    const cells = chosen();
-    if (!cells.length) { toast('Tap the cells to pencil in first'); return; }
-    const bit = 1 << v, all = cells.every(function (i) { return game.notes[i] & bit; });
+    const picked = chosen();
+    if (!picked.length) { toast('Tap the cells to pencil in first'); return; }
+    const bit = 1 << v, cells = [], clash = new Set();
+    picked.forEach(function (i) {
+      const b = game.notes[i] & bit ? [] : blockers(i, v);   /* a mark already there can always come out */
+      if (b.length) b.forEach(function (j) { clash.add(j); }); else cells.push(i);
+    });
+    if (clash.size) flash(Array.from(clash));
+    if (!cells.length) return;
+    const all = cells.every(function (i) { return game.notes[i] & bit; });
     remember({ group: cells.map(function (i) { return [i, game.notes[i]]; }) });
     cells.forEach(function (i) { if (all) game.notes[i] &= ~bit; else game.notes[i] |= bit; });
     groupDirty = true;
@@ -1182,7 +1269,15 @@ function sleeperEngine() {
   cellsEl.addEventListener('click', function (e) {
     const el = e.target.closest('.cell');
     if (!el || !ready()) return;
-    const i = +el.dataset.i;
+    const i = +el.dataset.i, now = performance.now();
+    const twice = lastTap.i === i && now - lastTap.t < 320;
+    lastTap = twice ? { i: -1, t: 0 } : { i: i, t: now };
+    if (twice) {
+      /* Two quick taps on a cell: into pencil mode with that cell, or back out onto it. */
+      if (marking) { marking = false; group = new Set(); sel = i; paint(); }
+      else if (!game.values[i] && !locked(i)) { sel = i; toggleMark(); }
+      return;
+    }
     if (marking) {
       if (game.values[i] || locked(i)) { toast('Pencil marks go in empty cells'); return; }
       if (groupDirty) { group = new Set(); groupDirty = false; }   /* digits went in: this tap starts a new group */
@@ -1203,13 +1298,43 @@ function sleeperEngine() {
 
   function picked(name) { const el = document.querySelector('input[name="' + name + '"]:checked'); return el ? el.value : ''; }
   function pick(name, value) { const el = document.querySelector('input[name="' + name + '"][value="' + value + '"]'); if (el) el.checked = true; }
-  function newNote() {
-    const best = bests[picked('size') + '-' + picked('diff')];
+  function noteFor(el, sizeName, diffName) {
+    const best = bests[picked(sizeName) + '-' + picked(diffName)];
     const parts = [];
     if (best) parts.push('Best at this size: ' + fmt(best) + '.');
     if (inProgress()) parts.push('Starting replaces the puzzle you have open.');
-    $('newNote').textContent = parts.join(' ');
+    el.textContent = parts.join(' ');
   }
+  function newNote() { noteFor($('newNote'), 'size', 'diff'); }
+  function homeNote() { noteFor($('homeNote'), 'hsize', 'hdiff'); }
+
+  /* ---- home screen ---- */
+  function atHome() { return app.dataset.view === 'home'; }
+  function showHome() {
+    save();
+    const open = !!game && !game.done;
+    $('resumeBtn').hidden = !open;
+    if (open) $('resumeText').textContent = label(game.n, game.diff) + (game.elapsed >= 1000 ? ' · ' + fmt(game.elapsed) : '');
+    $('homeStart').classList.toggle('primary', !open);
+    pick('hsize', game ? game.n : settings.n);
+    pick('hdiff', game ? game.diff : settings.diff);
+    homeNote();
+    app.dataset.view = 'home';
+  }
+  function showPlay() {
+    app.dataset.view = 'play';
+    lastTick = performance.now();
+    measure();
+  }
+  $('homeBtn').addEventListener('click', showHome);
+  $('goHomeBtn').addEventListener('click', function () { $('menuDlg').close(); showHome(); });
+  $('resumeBtn').addEventListener('click', showPlay);
+  $('homeForm').addEventListener('change', homeNote);
+  $('homeForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    showPlay();
+    newGame(+picked('hsize') || 6, picked('hdiff') || 'medium');
+  });
   function openNew() {
     pick('size', game ? game.n : settings.n);
     pick('diff', game ? game.diff : settings.diff);
@@ -1225,12 +1350,16 @@ function sleeperEngine() {
   });
 
   function disarm() { $('restartBtn').classList.remove('armed'); $('restartText').textContent = 'Restart this puzzle'; }
-  $('menuBtn').addEventListener('click', function () {
+  function openMenu() {
     $('optFlags').checked = settings.flags; $('optTidy').checked = settings.tidy; $('optClock').checked = settings.clock;
     pick('theme', settings.theme);
     disarm();
+    /* From the home screen the sheet is settings only. */
+    ['checkBtn', 'restartBtn', 'newBtn', 'goHomeBtn'].forEach(function (id) { $(id).hidden = atHome(); });
     openDlg($('menuDlg'));
-  });
+  }
+  $('menuBtn').addEventListener('click', openMenu);
+  $('homeMenuBtn').addEventListener('click', openMenu);
   $('checkBtn').addEventListener('click', function () { $('menuDlg').close(); check(); });
   $('restartBtn').addEventListener('click', function () {
     const b = $('restartBtn');
@@ -1264,7 +1393,7 @@ function sleeperEngine() {
   $('changeBtn').addEventListener('click', function () { $('doneDlg').close(); openNew(); });
 
   document.addEventListener('keydown', function (e) {
-    if (!game || document.querySelector('dialog[open]')) return;
+    if (!game || atHome() || document.querySelector('dialog[open]')) return;
     const k = e.key || '';
     if ((e.metaKey || e.ctrlKey) && (k === 'z' || k === 'Z')) { e.preventDefault(); undoMove(); return; }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -1288,8 +1417,8 @@ function sleeperEngine() {
 
   setInterval(function () {
     const now = performance.now();
-    /* The clock stops while the page is hidden or a sheet is open. */
-    if (ready() && !document.hidden && !document.querySelector('dialog[open]')) {
+    /* The clock stops while the page is hidden, a sheet is open or the home screen is up. */
+    if (ready() && !atHome() && !document.hidden && !document.querySelector('dialog[open]')) {
       game.elapsed += Math.min(now - lastTick, 2000);
       drawClock();
       if (++ticks % 10 === 0) save();
@@ -1301,15 +1430,18 @@ function sleeperEngine() {
   /* iOS only shows a button's pressed state when the page listens for touches. */
   document.addEventListener('touchstart', function () {}, { passive: true });
 
-  /* ---- start: pick up the saved puzzle, or make one ---- */
+  /* ---- start: the home screen, offering the saved puzzle if there is one ---- */
   function start(carried) {
     applyTheme(); applyFace();
-    const saved = carried && usable(carried.game) ? carried.game : store.get('sleeper.game', null);
-    /* A finished board is not worth reopening: deal the next one at the same size. */
+    /* A board handed over by the preview viewer's reload goes straight back on screen. */
+    const handed = !!carried && usable(carried.game) && !carried.game.done;
+    const saved = handed ? carried.game : store.get('sleeper.game', null);
+    /* A finished board is not worth reopening. */
     if (usable(saved) && !saved.done) {
-      try { game = saved; mount(); return; } catch (e) { game = null; }   /* unreadable after all: start fresh */
+      try { game = saved; mount(); } catch (e) { game = null; }   /* unreadable after all: start fresh */
     }
-    drawClock(); newGame(settings.n, settings.diff);
+    drawClock();
+    if (handed && game) showPlay(); else showHome();
   }
   const hot = window.claude && window.claude.hot;
   try { if (hot && hot.snapshot) hot.snapshot(function () { return { game: game }; }); } catch (e) { /* viewer hook absent */ }
