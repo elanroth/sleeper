@@ -22,8 +22,25 @@ Safari and choose Share, then Add to Home Screen: it then runs full screen and o
 The engine builds a random Latin square, cuts it into cages, writes a clue for each cage,
 and keeps the result only when a solver proves the solution is the only one. Sizes run
 from 3x3 to 9x9. Difficulty changes the cage sizes, the mix of signs, the number of
-single-cell givens, and which of several valid candidates is kept (the one the solver
-had to guess least on for easy, most on for hard).
+single-cell givens, and which of several valid candidates is kept: the lowest-rated for
+the two easy levels, the middle one for medium, the highest-rated for hard.
+
+The rating (`rate` in the engine) solves the puzzle the way a careful person would, one
+digit at a time, always by the simplest kind of step that works:
+
+| Level | The hardest step the puzzle needs |
+| --- | --- |
+| 0 | A cell whose cage and crossing lines leave one digit. |
+| 1 | A digit with one possible cell left in its row or column. |
+| 2 | Pencil-mark logic: a digit a cage must place in one line, or two cells sharing a pair. |
+| 3 | A proof by contradiction: assume a candidate and follow it to a dead end. |
+| 4 | The steps above do not finish it within the effort the rating allows; what is left is search. Hard avoids these when it can. |
+
+The score adds up the steps. A placement costs less the more placements were open at that
+moment, each round of pencil-mark logic and each proof costs a fixed amount, a proof also
+costs its length, and the cages add the arithmetic their clues ask for. The weights are
+estimates: nothing here has been fitted to anyone's solving times yet. Each game in the
+play record carries its level and score, so the record can be used to do that.
 
 ## Running it
 
