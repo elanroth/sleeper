@@ -96,6 +96,7 @@ for (const diff of ['easiest', 'easy', 'medium', 'hard']) {
     let ms = 0, maxMs = 0, score = 0, singles = 0, cagesTot = 0, tries = 0, big = 0, maxTarget = 0;
     const levels = [0, 0, 0, 0, 0];
     const ops = { '': 0, '+': 0, '-': 0, '*': 0, '/': 0 };
+    const ladder = {};
     for (let k = 0; k < runs; k++) {
       const p = E.generate({ n, diff, seed: 1000 * n + 17 * k + diff.length });
       ms += p.ms; maxMs = Math.max(maxMs, p.ms); score += p.score; tries += p.tries;
@@ -129,6 +130,21 @@ for (const diff of ['easiest', 'easy', 'medium', 'hard']) {
         const cand = E.candidates(n, p.cages, vals, new Map());
         for (let i = 0; i < n * n; i++) if (!vals[i] && !(cand[i] & (1 << p.solution[i]))) { failures++; console.log('CANDIDATES DROP THE SOLUTION', diff, n, k, i); }
       }
+      // 2c. the ladder is sound: solving by its steps alone, every digit any step offers is the solution's
+      {
+        const vals = new Array(n * n).fill(0), cache = new Map();
+        let left = n * n, guard = 0;
+        while (left > 0 && guard++ < 200) {
+          const st = E.steps(n, p.cages, vals, cache);
+          for (const lv of E.LADDER) for (const mv of st.moves[lv]) {
+            if (p.solution[mv.i] !== mv.v || vals[mv.i]) { failures++; console.log('LADDER WRONG', diff, n, k, lv, mv); }
+            if (E.stepFor(st, mv.i, mv.v) === 'o') { failures++; console.log('STEPFOR MISSES', diff, n, k, lv); }
+          }
+          ladder[st.level] = (ladder[st.level] || 0) + 1;
+          let i = st.level === 'o' ? vals.indexOf(0) : st.moves[st.level][0].i;
+          vals[i] = p.solution[i]; left--;
+        }
+      }
       // 3. exactly one solution, recounted with a much larger budget
       const res = referenceCount(n, p.cages, 2, 2e7);
       if (res.aborted || res.count !== 1) { failures++; console.log('NOT UNIQUE', diff, n, k, res.count, res.aborted); }
@@ -147,7 +163,7 @@ for (const diff of ['easiest', 'easy', 'medium', 'hard']) {
       }
       if (!(p.score > 0) || !isFinite(p.score)) { failures++; console.log('BAD SCORE', diff, n, k, p.score); }
     }
-    console.log(`${diff.padEnd(7)} ${n}x${n}  avg ${(ms / runs).toFixed(0).padStart(5)}ms  max ${String(maxMs).padStart(5)}ms  tries ${(tries / runs).toFixed(1).padStart(5)}  score ${(score / runs).toFixed(1).padStart(6)}  levels ${levels.join('/')}  cages ${(cagesTot / runs).toFixed(1).padStart(5)}  singles ${(singles / runs).toFixed(1)}  biggest ${big}  maxTarget ${maxTarget}  ops ${JSON.stringify(ops)}`);
+    console.log(`${diff.padEnd(7)} ${n}x${n}  avg ${(ms / runs).toFixed(0).padStart(5)}ms  max ${String(maxMs).padStart(5)}ms  tries ${(tries / runs).toFixed(1).padStart(5)}  score ${(score / runs).toFixed(1).padStart(6)}  levels ${levels.join('/')}  cages ${(cagesTot / runs).toFixed(1).padStart(5)}  singles ${(singles / runs).toFixed(1)}  biggest ${big}  maxTarget ${maxTarget}  ops ${JSON.stringify(ops)}  ladder ${JSON.stringify(ladder)}`);
   }
 }
 console.log(failures ? `FAILURES: ${failures}` : 'ALL CHECKS PASSED');
