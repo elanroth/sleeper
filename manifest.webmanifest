@@ -1,6 +1,6 @@
 {
-  "name": "Sleeper",
-  "short_name": "Sleeper",
+  "name": "Sleepier",
+  "short_name": "Sleepier",
   "description": "Arithmetic cage puzzles from 3×3 to 9×9. Every board has exactly one solution.",
   "start_url": "./",
   "scope": "./",

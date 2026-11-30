@@ -1,10 +1,10 @@
-/* Sleeper's offline copy.
+/* Sleepier's offline copy.
    Online, the network answers and refreshes the saved copy. If the network fails, or has
    not answered within a couple of seconds, the saved copy is used instead, so a weak
    signal never leaves the app waiting on a blank screen.
    This origin is shared with the rest of elanroth.github.io, so only ever touch
-   caches named sleeper-*. */
-const CACHE = 'sleeper-v1';
+   caches named sleepier-* (and sleeper-*, left over from the app's first name). */
+const CACHE = 'sleepier-v1';
 const SHELL = ['./', './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 const PATIENCE_MS = 2500;
 
@@ -15,7 +15,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const names = await caches.keys();
-    await Promise.all(names.filter((n) => n.startsWith('sleeper-') && n !== CACHE).map((n) => caches.delete(n)));
+    await Promise.all(names.filter((n) => (n.startsWith('sleepier-') && n !== CACHE) || n.startsWith('sleeper-')).map((n) => caches.delete(n)));
     await self.clients.claim();
   })());
 });

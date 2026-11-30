@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Sleeper</title>
+<title>Sleepier</title>
 <meta name="description" content="Arithmetic cage puzzles from 3&times;3 to 9&times;9. Every board has exactly one solution.">
 <meta name="theme-color" id="tcLight" content="#fbfaf6" media="(prefers-color-scheme: light)">
 <meta name="theme-color" id="tcDark" content="#25213a" media="(prefers-color-scheme: dark)">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Sleeper">
+<meta name="apple-mobile-web-app-title" content="Sleepier">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
@@ -296,7 +296,7 @@ details.how p { max-width: 62ch; margin-bottom: 10px; font-family: var(--face); 
   <section class="home" id="home" aria-labelledby="homeTitle">
     <div class="home-in">
       <div>
-        <h1 class="home-title" id="homeTitle">Sleeper</h1>
+        <h1 class="home-title" id="homeTitle">Sleepier</h1>
         <p class="home-sub">Arithmetic cage puzzles, each with exactly one solution.</p>
       </div>
       <button class="btn primary resume" id="resumeBtn" type="button" hidden><b>Continue</b><small id="resumeText"></small></button>
@@ -330,7 +330,7 @@ details.how p { max-width: 62ch; margin-bottom: 10px; font-family: var(--face); 
   </section>
 
   <header class="bar">
-    <h1 class="brand"><button id="homeBtn" type="button" aria-label="Sleeper: back to the home screen">Sleeper</button></h1>
+    <h1 class="brand"><button id="homeBtn" type="button" aria-label="Sleepier: back to the home screen">Sleepier</button></h1>
     <button class="chip" id="chip" type="button" aria-haspopup="dialog" aria-label="Change grid size or difficulty">
       <span id="chipText">6&times;6 medium</span>
       <svg class="line" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
@@ -402,7 +402,7 @@ details.how p { max-width: 62ch; margin-bottom: 10px; font-family: var(--face); 
 
 <dialog class="sheet" id="menuDlg" aria-labelledby="menuTitle">
   <div class="sheet-body">
-    <h2 id="menuTitle">Sleeper</h2>
+    <h2 id="menuTitle">Sleepier</h2>
     <div class="rows">
       <button class="rowbtn" id="checkBtn" type="button"><span>Check for mistakes<small>Marks every digit that is not in the solution.</small></span></button>
       <button class="rowbtn" id="restartBtn" type="button"><span id="restartText">Restart this puzzle</span></button>
@@ -475,7 +475,7 @@ details.how p { max-width: 62ch; margin-bottom: 10px; font-family: var(--face); 
 /* Puzzle engine: builds a random Latin square, cuts it into cages, writes a clue for each
    cage, and keeps the result only if a solver proves the solution is the only one.
    Self-contained on purpose, so the same source can run inside a Web Worker. */
-function sleeperEngine() {
+function sleepierEngine() {
   'use strict';
 
   function mulberry32(seed) {
@@ -850,7 +850,7 @@ function sleeperEngine() {
 <script>
 (function () {
   'use strict';
-  const E = sleeperEngine();
+  const E = sleepierEngine();
   const SYM = { '+': '+', '-': '−', '*': '×', '/': '÷', '': '' };
   const WORD = { '+': ' plus', '-': ' minus', '*': ' times', '/': ' divided', '': '' };
   const $ = function (id) { return document.getElementById(id); };
@@ -863,6 +863,16 @@ function sleeperEngine() {
     get: function (k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
     set: function (k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* not saved */ } }
   };
+  /* The app was first published as "Sleeper". Whatever was saved under that name is moved
+     across once, so the rename costs no game in progress, settings, best times or play record. */
+  ['game', 'settings', 'bests', 'played', 'device'].forEach(function (k) {
+    try {
+      const old = localStorage.getItem('sleeper.' + k);
+      if (old === null) return;
+      if (localStorage.getItem('sleepier.' + k) === null) localStorage.setItem('sleepier.' + k, old);
+      localStorage.removeItem('sleeper.' + k);
+    } catch (e) { /* storage unavailable */ }
+  });
   /* Typefaces that ship with iPhone and iPad, so nothing is downloaded and all work offline.
      `k` evens out faces that draw their digits small or large. */
   const FACES = [
@@ -884,8 +894,8 @@ function sleeperEngine() {
     { id: 'marker', name: 'Marker Felt', stack: '"Marker Felt", "Comic Sans MS", cursive' }
   ];
   const DEFAULT_FACE = 'avenir';
-  const settings = Object.assign({ theme: 'auto', flags: true, tidy: true, clock: true, n: 6, diff: 'medium', face: DEFAULT_FACE, facePicked: false, tips: 0, record: true, name: '' }, store.get('sleeper.settings', {}));
-  const bests = store.get('sleeper.bests', {}) || {};
+  const settings = Object.assign({ theme: 'auto', flags: true, tidy: true, clock: true, n: 6, diff: 'medium', face: DEFAULT_FACE, facePicked: false, tips: 0, record: true, name: '' }, store.get('sleepier.settings', {}));
+  const bests = store.get('sleepier.bests', {}) || {};
   /* Stored settings are only ever trusted after being pinned to known values. */
   if (['auto', 'light', 'dark'].indexOf(settings.theme) < 0) settings.theme = 'auto';
   if (['easiest', 'easy', 'medium', 'hard'].indexOf(settings.diff) < 0) settings.diff = 'medium';
@@ -897,11 +907,11 @@ function sleeperEngine() {
   settings.record = settings.record !== false;
   settings.name = typeof settings.name === 'string' ? settings.name.slice(0, 24) : '';
   /* Recorded games: kept on this device, and only ever leave it through Share in Your play. */
-  let played = store.get('sleeper.played', []);
+  let played = store.get('sleepier.played', []);
   if (!Array.isArray(played)) played = [];
   function newId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
-  let device = store.get('sleeper.device', '');
-  if (typeof device !== 'string' || !device) { device = newId(); store.set('sleeper.device', device); }
+  let device = store.get('sleepier.device', '');
+  if (typeof device !== 'string' || !device) { device = newId(); store.set('sleepier.device', device); }
 
   const app = $('app'), stage = $('stage'), board = $('board'), cellsEl = $('cells'), digitsEl = $('digits');
   let game = null, sel = -1, undo = [], wrong = new Set(), busy = false;
@@ -927,8 +937,8 @@ function sleeperEngine() {
     return h ? h + ':' + String(m).padStart(2, '0') + ':' + ss : m + ':' + ss;
   }
   function label(n, diff) { return n + '×' + n + ' ' + diff; }
-  function saveSettings() { store.set('sleeper.settings', settings); }
-  function save() { if (game) store.set('sleeper.game', game); }
+  function saveSettings() { store.set('sleepier.settings', settings); }
+  function save() { if (game) store.set('sleepier.game', game); }
   function ready() { return !!game && !game.done && !busy; }
   function inProgress() { return !!game && !game.done && (game.values.some(Boolean) || game.notes.some(Boolean)); }
   function toast(msg) {
@@ -1111,7 +1121,7 @@ function sleeperEngine() {
   function savePlayed() {
     while (played.length > 150) played.shift();
     while (played.length > 1 && JSON.stringify(played).length > 2000000) played.shift();
-    store.set('sleeper.played', played);
+    store.set('sleepier.played', played);
   }
   /* Files the open game under its id, replacing an earlier copy of the same game. */
   function archive() {
@@ -1294,7 +1304,7 @@ function sleeperEngine() {
     if (clean && (!prev || game.elapsed < prev)) {
       bestLine = prev ? 'New best. The old one was ' + fmt(prev) + '.' : 'First solve at this size without hints.';
       bests[key] = Math.round(game.elapsed);
-      store.set('sleeper.bests', bests);
+      store.set('sleepier.bests', bests);
     } else if (prev) {
       bestLine = 'Best without hints: ' + fmt(prev) + '.';
     }
@@ -1330,7 +1340,7 @@ function sleeperEngine() {
         }, 30);
       };
       try {
-        const src = sleeperEngine.toString() + ';var E=sleeperEngine();onmessage=function(e){postMessage({started:true});' +
+        const src = sleepierEngine.toString() + ';var E=sleepierEngine();onmessage=function(e){postMessage({started:true});' +
           'try{postMessage({puzzle:E.generate(e.data)});}catch(err){postMessage({error:String(err)});}};';
         url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
         worker = new Worker(url);
@@ -1623,12 +1633,12 @@ function sleeperEngine() {
   $('shareBtn').addEventListener('click', function () {
     archive();
     settings.name = $('playName').value.trim().slice(0, 24); saveSettings();
-    const day = new Date().toISOString().slice(0, 10), name = 'sleeper-play-' + day + '.json';
-    const text = JSON.stringify({ app: 'sleeper', format: 1, device: device, name: settings.name, exported: new Date().toISOString(), games: played });
+    const day = new Date().toISOString().slice(0, 10), name = 'sleepier-play-' + day + '.json';
+    const text = JSON.stringify({ app: 'sleepier', format: 1, device: device, name: settings.name, exported: new Date().toISOString(), games: played });
     let file = null;
     try { file = new File([text], name, { type: 'application/json' }); } catch (e) { file = null; }
     if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
-      navigator.share({ files: [file], title: 'Sleeper play data' }).catch(function () { /* share sheet dismissed */ });
+      navigator.share({ files: [file], title: 'Sleepier play data' }).catch(function () { /* share sheet dismissed */ });
       return;
     }
     try {
@@ -1684,7 +1694,7 @@ function sleeperEngine() {
     applyTheme(); applyFace();
     /* A board handed over by the preview viewer's reload goes straight back on screen. */
     const handed = !!carried && usable(carried.game) && !carried.game.done;
-    const saved = handed ? carried.game : store.get('sleeper.game', null);
+    const saved = handed ? carried.game : store.get('sleepier.game', null);
     /* A finished board is not worth reopening. */
     if (usable(saved) && !saved.done) {
       try { game = saved; mount(); } catch (e) { game = null; }   /* unreadable after all: start fresh */
@@ -1700,6 +1710,12 @@ function sleeperEngine() {
   /* Offline: the service worker keeps a copy of the app once it has loaded. */
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () { /* stays online-only */ }); });
+    /* Retire the service worker left at the app's old address, /sleeper/, if there is one. */
+    if (navigator.serviceWorker.getRegistrations) {
+      navigator.serviceWorker.getRegistrations().then(function (regs) {
+        regs.forEach(function (r) { if (/\/sleeper\/$/.test(r.scope)) r.unregister(); });
+      }).catch(function () { /* nothing to retire */ });
+    }
   }
   /* site-only:end */
 })();

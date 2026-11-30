@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const html = fs.readFileSync(process.argv[2] || path.join(__dirname, '..', 'index.html'), 'utf8');
 const src = html.match(/<script id="engine">([\s\S]*?)<\/script>/)[1];
-const E = new Function(src + '; return sleeperEngine;')()();
+const E = new Function(src + '; return sleepierEngine;')()();
 
 // A second, deliberately simple solver that shares no code with the engine's. Every
 // puzzle's uniqueness is confirmed with it, so a mistake in the engine's solver cannot

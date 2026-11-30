@@ -1,9 +1,9 @@
-# Sleeper
+# Sleepier
 
 An arithmetic cage puzzle for phone and iPad. Fill every row and column with the digits
 1 to N, no repeats, so that each outlined cage reaches its target with its sign.
 
-Play it at <https://elanroth.github.io/sleeper/>. On an iPhone or iPad, open that page in
+Play it at <https://elanroth.github.io/sleepier/>. On an iPhone or iPad, open that page in
 Safari and choose Share, then Add to Home Screen: it then runs full screen and offline.
 
 ## What is here
@@ -36,5 +36,8 @@ node test/engine.test.js
 ```
 
 Pushing to `main` publishes the site through GitHub Pages. The page shares its origin
-with the rest of elanroth.github.io, so `sw.js` only touches caches named `sleeper-*`,
-and the main site's service worker leaves `/sleeper/` alone.
+with the rest of elanroth.github.io, so `sw.js` only touches caches named `sleepier-*`,
+and the main site's service worker leaves `/sleepier/` alone.
+
+The app was first published as Sleeper at `/sleeper/`. On first load it moves anything
+saved under that name across and retires the old address's service worker and cache.
