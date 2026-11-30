@@ -76,6 +76,18 @@ play, Share my play data hands over one JSON file. To read it:
 node tools/read_play.js path/to/sleepier-play-2026-11-30.json
 ```
 
+With no file named it reads the newest `sleepier-play-*.json` in `~/Downloads`, which is
+where AirDrop puts one.
+
+In Your play there is also Send my play record, off unless switched on. With it on, each
+recorded game is sent to a Firebase database when the device is online, and waits on the
+device when it is not. That database takes writes and gives nothing back, so the games
+can only be read by someone signed in to the project:
+
+```bash
+node tools/read_play.js --cloud
+```
+
 For each game it rebuilds the board tap by tap and asks the ladder what was one step away
 at every point. It reports the opening (what was there for the taking and what you left
 for later, which is not counted against you), then per kind of step how long it typically

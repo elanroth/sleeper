@@ -24,6 +24,20 @@ expect('nothing left open at the end', g.left.length, 0);
 expect('report mentions the opening', /Opening: \d+ digits were one step away/.test(R.report(E, data).text), true);
 expect('two games give a combined table', /All 2 games together/.test(R.report(E, { games: [rec, rec] }).text), true);
 
+// 1b. the same game as it comes back from the database: filed under device and game id,
+//     with one list returned as an object keyed by position
+{
+  const stored = JSON.parse(JSON.stringify(rec));
+  stored.name = 'Tester';
+  stored.log = Object.assign({}, stored.log);                 // { "0": [...], "1": [...], ... }
+  const back = R.fromCloud({ devA: { [rec.id]: stored } });
+  expect('cloud: one game', back.games.length, 1);
+  expect('cloud: the log is a list again', Array.isArray(back.games[0].log) && back.games[0].log.length === rec.log.length, true);
+  expect('cloud: device kept', back.games[0].device, 'devA');
+  expect('cloud: name carried', back.name, 'Tester');
+  expect('cloud: replays to the solution', R.replay(E, back.games[0]).solvedOnReplay, true);
+}
+
 // 2. a game played by the ladder, single-cell cages left until last, as a sweep of the grid would
 for (const [n, diff, seed] of [[6, 'medium', 11], [7, 'hard', 12], [5, 'easy', 13]]) {
   const p = E.generate({ n, diff, seed }), vals = new Array(n * n).fill(0), cache = new Map(), log = [];

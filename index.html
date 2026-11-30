@@ -464,7 +464,8 @@ details.how p { max-width: 62ch; margin-bottom: 10px; font-family: var(--face); 
     <dl class="stats" id="playStats"></dl>
     <p class="tip" id="playTip" hidden></p>
     <div class="rows">
-      <label class="opt" for="optRecord"><span><b>Record how I play</b><small>Moves are kept on this device. Nothing is sent anywhere unless you share it.</small></span><input class="switch" type="checkbox" id="optRecord"></label>
+      <label class="opt" for="optRecord"><span><b>Record how I play</b><small>Moves are kept on this device. Nothing leaves it unless you share it or switch on sending below.</small></span><input class="switch" type="checkbox" id="optRecord"></label>
+      <label class="opt" for="optSend"><span><b>Send my play record</b><small id="sendNote"></small></span><input class="switch" type="checkbox" id="optSend"></label>
       <label class="opt" for="playName"><span><b>Name</b><small>Optional. Goes in the file you share.</small></span><input class="field" type="text" id="playName" maxlength="24" autocomplete="off" autocapitalize="words" spellcheck="false"></label>
       <button class="rowbtn" id="shareBtn" type="button"><span>Share my play data<small id="shareNote"></small></span></button>
       <button class="rowbtn" id="forgetBtn" type="button"><span id="forgetText">Delete recorded games</span></button>
@@ -1317,7 +1318,7 @@ function sleepierEngine() {
     { id: 'marker', name: 'Marker Felt', stack: '"Marker Felt", "Comic Sans MS", cursive' }
   ];
   const DEFAULT_FACE = 'avenir';
-  const settings = Object.assign({ theme: 'auto', tidy: true, clock: true, n: 6, diff: 'medium', face: DEFAULT_FACE, facePicked: false, tips: 0, record: true, name: '' }, store.get('sleepier.settings', {}));
+  const settings = Object.assign({ theme: 'auto', tidy: true, clock: true, n: 6, diff: 'medium', face: DEFAULT_FACE, facePicked: false, tips: 0, record: true, send: false, name: '' }, store.get('sleepier.settings', {}));
   const bests = store.get('sleepier.bests', {}) || {};
   /* Stored settings are only ever trusted after being pinned to known values. */
   if (['auto', 'light', 'dark'].indexOf(settings.theme) < 0) settings.theme = 'auto';
@@ -1328,6 +1329,7 @@ function sleepierEngine() {
   if (!settings.facePicked || !FACES.some(function (f) { return f.id === settings.face; })) settings.face = DEFAULT_FACE;
   settings.tips = settings.tips | 0;
   settings.record = settings.record !== false;
+  settings.send = settings.send === true;   /* sending is only ever on by choice */
   settings.name = typeof settings.name === 'string' ? settings.name.slice(0, 24) : '';
   /* Recorded games: kept on this device, and only ever leave it through Share in Your play. */
   let played = store.get('sleepier.played', []);
@@ -1335,6 +1337,44 @@ function sleepierEngine() {
   function newId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
   let device = store.get('sleepier.device', '');
   if (typeof device !== 'string' || !device) { device = newId(); store.set('sleepier.device', device); }
+  /* Sending the record, for anyone who switches it on. Each recorded game is put, whole,
+     at SEND_TO/<device>/<game id>. The other end accepts writes and gives nothing back, so
+     the record can be added to from here but not read. A game that cannot be sent (no
+     signal, or the other end says no) waits in `outbox` and goes on a later try. */
+  const SEND_TO = 'https://banagrams-66c81-default-rtdb.firebaseio.com/sleepier/plays/';
+  let outbox = store.get('sleepier.outbox', []), sending = false, sendState = '';
+  if (!Array.isArray(outbox)) outbox = [];
+  function sendNote() {
+    const el = $('sendNote');
+    if (!el) return;
+    const n = outbox.length, games = n === 1 ? '1 game' : n + ' games';
+    el.textContent = !settings.send ? 'Off. Recorded games stay on this device.'
+      : !n ? 'On. Every recorded game has been sent to the puzzle\u2019s maker.'
+        : sendState === 'refused' ? games + ' waiting: the other end is not taking them yet.'
+          : games + ' waiting to go, now or when you are next online.';
+  }
+  function queueSend(id) {
+    if (!settings.send || !id) return;
+    if (outbox.indexOf(id) < 0) { outbox.push(id); store.set('sleepier.outbox', outbox); }
+    flushSend();
+  }
+  function flushSend() {
+    sendNote();
+    if (!settings.send || sending || !outbox.length || navigator.onLine === false || typeof fetch !== 'function') return;
+    const id = outbox[0], rec = played.filter(function (x) { return x && x.id === id; })[0];
+    const done = function () { outbox = outbox.filter(function (x) { return x !== id; }); store.set('sleepier.outbox', outbox); };
+    if (!rec) { done(); flushSend(); return; }
+    sending = true;
+    fetch(SEND_TO + encodeURIComponent(device) + '/' + encodeURIComponent(id) + '.json', {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(Object.assign({}, rec, { name: settings.name || '', sent: new Date().toISOString() }))
+    }).then(function (r) {
+      sending = false;
+      if (!r.ok) { sendState = 'refused'; sendNote(); return; }   /* kept for a later try */
+      sendState = ''; done(); flushSend();
+    }, function () { sending = false; sendState = 'offline'; sendNote(); });
+  }
+  window.addEventListener('online', flushSend);
 
   const app = $('app'), stage = $('stage'), board = $('board'), cellsEl = $('cells'), digitsEl = $('digits');
   let game = null, sel = -1, undo = [], busy = false;
@@ -1559,6 +1599,7 @@ function sleepierEngine() {
     const at = played.findIndex(function (x) { return x && x.id === rec.id; });
     if (at >= 0) played[at] = rec; else played.push(rec);
     savePlayed();
+    queueSend(rec.id);
   }
 
   /* ---- moves ---- */
@@ -2116,6 +2157,7 @@ function sleepierEngine() {
     tp.hidden = !tip; tp.textContent = '';
     if (tip) { const b = document.createElement('b'); b.textContent = tipHead; tp.appendChild(b); tp.appendChild(document.createTextNode(tip)); }
     $('optRecord').checked = settings.record;
+    $('optSend').checked = settings.send; sendNote();
     $('playName').value = settings.name;
     $('shareNote').textContent = played.length ? (played.length === 1 ? '1 game' : played.length + ' games') + ' in one file, to send however you like.' : 'Nothing recorded yet.';
     $('shareBtn').disabled = !played.length;
@@ -2124,17 +2166,25 @@ function sleepierEngine() {
   }
   $('playBtn').addEventListener('click', function () { $('menuDlg').close(); drawPlay(); openDlg($('playDlg')); });
   $('optRecord').addEventListener('change', function (e) { settings.record = e.target.checked; saveSettings(); });
+  $('optSend').addEventListener('change', function (e) {
+    settings.send = e.target.checked; saveSettings();
+    /* Switching it on sends what is already recorded; switching it off empties the queue. */
+    outbox = settings.send ? played.map(function (x) { return x && x.id; }).filter(Boolean) : [];
+    store.set('sleepier.outbox', outbox); sendState = '';
+    flushSend();
+  });
   $('playName').addEventListener('change', function (e) { settings.name = e.target.value.trim().slice(0, 24); saveSettings(); });
   $('playName').addEventListener('keydown', function (e) { e.stopPropagation(); });
   $('forgetBtn').addEventListener('click', function () {
     const b = $('forgetBtn');
     if (!b.classList.contains('armed')) { b.classList.add('armed'); $('forgetText').textContent = 'Tap again to delete every recorded game'; return; }
     played = []; savePlayed();
+    outbox = []; store.set('sleepier.outbox', outbox);
     if (game) game.log = [];
     save(); drawPlay();
   });
-  /* Sharing is the only way the record leaves the device: one file through the share sheet,
-     or a download where there is no share sheet. */
+  /* Sharing hands the record over by hand: one file through the share sheet, or a download
+     where there is no share sheet. (Sending, above, does it unasked once switched on.) */
   $('shareBtn').addEventListener('click', function () {
     archive();
     settings.name = $('playName').value.trim().slice(0, 24); saveSettings();
@@ -2190,7 +2240,7 @@ function sleepierEngine() {
     if (atHome() && stale()) showHome();   /* the hour ran out while the home screen was up */
     lastTick = now;
   }, 500);
-  document.addEventListener('visibilitychange', function () { lastTick = performance.now(); if (document.hidden) save(); });
+  document.addEventListener('visibilitychange', function () { lastTick = performance.now(); if (document.hidden) save(); else flushSend(); });
   window.addEventListener('pagehide', save);
   /* iOS only shows a button's pressed state when the page listens for touches. */
   document.addEventListener('touchstart', function () {}, { passive: true });
@@ -2212,6 +2262,7 @@ function sleepierEngine() {
   const hot = window.claude && window.claude.hot;
   try { if (hot && hot.snapshot) hot.snapshot(function () { return { game: game }; }); } catch (e) { /* viewer hook absent */ }
   if (hot && hot.ready) hot.ready(start); else start((hot && hot.data) || {});
+  flushSend();   /* anything left from last time */
 
   /* site-only:start (tools/make_artifact.py leaves this out of the preview build) */
   /* Offline: the service worker keeps a copy of the app once it has loaded. */
