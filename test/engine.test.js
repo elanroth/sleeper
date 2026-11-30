@@ -12,7 +12,7 @@ const E = new Function(src + '; return sleepierEngine;')()();
 const referenceCount = (function () {
   /* Backtracking count of solutions, most-constrained cell first. Stops at `limit`
      solutions or after `budget` nodes. `branches` counts the points where no cell was
-     forced, which serves as a rough difficulty score. */
+     forced. */
   function countSolutions(n, cages, limit, budget) {
     const N = n * n, full = ((1 << (n + 1)) - 1) & ~1, K = cages.length;
     const cageOf = new Int16Array(N), size = new Int8Array(K), filled = new Int8Array(K);
@@ -94,6 +94,7 @@ let failures = 0;
 for (const diff of ['easiest', 'easy', 'medium', 'hard']) {
   for (let n = 3; n <= 9; n++) {
     let ms = 0, maxMs = 0, score = 0, singles = 0, cagesTot = 0, tries = 0, big = 0, maxTarget = 0;
+    const levels = [0, 0, 0, 0, 0];
     const ops = { '': 0, '+': 0, '-': 0, '*': 0, '/': 0 };
     for (let k = 0; k < runs; k++) {
       const p = E.generate({ n, diff, seed: 1000 * n + 17 * k + diff.length });
@@ -132,8 +133,21 @@ for (const diff of ['easiest', 'easy', 'medium', 'hard']) {
       const res = referenceCount(n, p.cages, 2, 2e7);
       if (res.aborted || res.count !== 1) { failures++; console.log('NOT UNIQUE', diff, n, k, res.count, res.aborted); }
       else if (res.found[0].join() !== p.solution.join()) { failures++; console.log('WRONG SOLUTION', diff, n, k); }
+      // 4. the rating only ever takes sound steps: where it finishes, its grid is the
+      //    solution; where it stops, every open cell still allows its true digit
+      const r = E.rate(n, p.cages, new Map(), 0);
+      levels[r.level]++;
+      if (r.broken || !(r.level >= 0 && r.level <= 4)) { failures++; console.log('RATING BROKE', diff, n, k, r.level); }
+      else if (r.level < 4) {
+        if (r.grid.join() !== p.solution.join()) { failures++; console.log('RATING REACHED A WRONG GRID', diff, n, k); }
+        if (r.score !== p.score || r.level !== p.level) { failures++; console.log('RATING NOT REPEATABLE', diff, n, k, r.score, p.score); }
+      } else {
+        for (let i = 0; i < n * n; i++) if (!(r.open[i] & (1 << p.solution[i]))) { failures++; console.log('RATING DROPPED THE SOLUTION', diff, n, k, i); break; }
+        if (p.level !== 4) { failures++; console.log('RATING NOT REPEATABLE', diff, n, k, r.level, p.level); }
+      }
+      if (!(p.score > 0) || !isFinite(p.score)) { failures++; console.log('BAD SCORE', diff, n, k, p.score); }
     }
-    console.log(`${diff.padEnd(7)} ${n}x${n}  avg ${(ms / runs).toFixed(0).padStart(5)}ms  max ${String(maxMs).padStart(5)}ms  tries ${(tries / runs).toFixed(1).padStart(5)}  score ${(score / runs).toFixed(1).padStart(6)}  cages ${(cagesTot / runs).toFixed(1).padStart(5)}  singles ${(singles / runs).toFixed(1)}  biggest ${big}  maxTarget ${maxTarget}  ops ${JSON.stringify(ops)}`);
+    console.log(`${diff.padEnd(7)} ${n}x${n}  avg ${(ms / runs).toFixed(0).padStart(5)}ms  max ${String(maxMs).padStart(5)}ms  tries ${(tries / runs).toFixed(1).padStart(5)}  score ${(score / runs).toFixed(1).padStart(6)}  levels ${levels.join('/')}  cages ${(cagesTot / runs).toFixed(1).padStart(5)}  singles ${(singles / runs).toFixed(1)}  biggest ${big}  maxTarget ${maxTarget}  ops ${JSON.stringify(ops)}`);
   }
 }
 console.log(failures ? `FAILURES: ${failures}` : 'ALL CHECKS PASSED');
