@@ -277,7 +277,7 @@ details.how p { max-width: 62ch; margin-bottom: 10px; font-family: var(--face); 
 .lead { font-family: var(--face); font-size: 1.12rem; line-height: 1.4; }
 .stats { margin: 0; display: grid; grid-template-columns: 1fr auto; gap: 7px 16px; font-size: 0.95rem; }
 .stats dt { color: var(--muted); }
-.stats dt small { display: block; font-size: 0.8rem; }
+.stats .head { margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--rule); font-size: 0.72rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 .stats dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; font-weight: 500; }
 .tip { padding: 12px 14px; border-radius: 10px; background: var(--same); font-size: 0.95rem; line-height: 1.45; }
 .tip b { display: block; margin-bottom: 2px; font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--purple); }
@@ -1983,18 +1983,19 @@ function sleepierEngine() {
       if (!rec || !Array.isArray(rec.log)) return;
       t.games++; if (rec.done) t.solved++;
       t.hints += rec.hints | 0;
-      let last = 0;
+      let last = 0, helped = false;
       rec.log.forEach(function (e) {
         if (!Array.isArray(e)) return;
         if (e[1] === 'v' && e[3] > 0) {
           t.placed++; if (e[6]) t.right++;
-          const st = typeof e[5] === 'string' ? t.step[e[5]] : null;
+          /* a digit written straight after a hint was already counted, as not found */
+          const st = !helped && typeof e[5] === 'string' ? t.step[e[5]] : null;
           if (st) { st.seen++; if (e[6]) { st.got++; st.waits.push(e[0] - last); } }
-          last = e[0];
+          last = e[0]; helped = false;
         } else if (e[1] === 'h') {
-          const st = typeof e[3] === 'string' && (e[4] === 0 || e[3] === 'o') ? t.step[e[3]] : null;
+          const st = !helped && typeof e[3] === 'string' ? t.step[e[3]] : null;
           if (st) st.seen++;
-          last = e[0];
+          last = e[0]; helped = e[4] === 0;
         } else if (e[1] === 'n' && e[4]) t.marks += Array.isArray(e[2]) ? e[2].length : 1;
         else if (e[1] === 'u') t.undos++;
         else if (e[1] === 'c') t.checks++;
@@ -2024,13 +2025,14 @@ function sleepierEngine() {
       /* The ladder: for each step, the times it was the easiest thing available. */
       const base = median(t.step.s.waits.concat(t.step.l.waits)) || 0;
       let worst = '', worstScore = 0, unmet = '';
+      rows.push(['When each step was the easiest on the board', 'found, typical wait', 'head']);
       E.LADDER.concat(['o']).forEach(function (lv) {
         const st = t.step[lv];
         if (lv === 'g') return;
         if (!st.seen) { if (!unmet && lv !== 'o' && lv !== 'e') unmet = lv; return; }
         const wait = median(st.waits);
-        rows.push([STEP[lv], st.got + ' of ' + st.seen + (st.waits.length ? ', ' + secs(wait) : ''), 'found when it was the easiest step, typical wait']);
-        if (st.seen < 4 || lv === 'e') return;
+        rows.push([STEP[lv], st.got + ' of ' + st.seen + (st.waits.length ? ', ' + secs(wait) : '')]);
+        if (st.seen < 8 || st.seen - st.got < 2 && st.waits.length < 8 || lv === 'e') return;   /* too few to call */
         const miss = 1 - st.got / st.seen, slow = base ? wait / base : 1;
         const score = (miss > 0.2 ? miss : 0) + (slow > 2.5 ? slow / 10 : 0);
         if (score > worstScore) { worstScore = score; worst = lv; }
@@ -2045,7 +2047,7 @@ function sleepierEngine() {
     rows.forEach(function (r) {
       const dt = document.createElement('dt'), dd = document.createElement('dd');
       dt.textContent = r[0]; dd.textContent = r[1];
-      if (r[2]) { const sm = document.createElement('small'); sm.textContent = r[2]; dt.appendChild(sm); }
+      if (r[2]) { dt.className = 'head'; dd.className = 'head'; }
       dl.appendChild(dt); dl.appendChild(dd);
     });
     const tp = $('playTip');
