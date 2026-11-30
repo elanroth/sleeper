@@ -540,9 +540,9 @@ function sleepierEngine() {
   }
 
   /* Cage shapes and clue mix per difficulty. `pool` is how many valid puzzles to make
-     before choosing by how much guessing the solver needed. */
+     before choosing one by its rating (see `rate`). */
   const PROFILES = {
-    /* Mostly pairs and givens, small sums and differences, and the least guessing of a larger pool. */
+    /* Mostly pairs and givens, small sums and differences, and the lowest rating of a larger pool. */
     easiest: {
       sizes: function (n) { return [[1, 2], [2, 7], [3, n <= 3 ? 0.5 : 1]]; },
       maxSize: function () { return 3; },
@@ -612,8 +612,9 @@ function sleepierEngine() {
   /* Backtracking count of solutions. At every step each open cage is checked against its
      list of fillings, so a cell's candidates are exactly the digits some filling still
      allows; the most constrained cell goes next. Stops at `limit` solutions or after
-     `budget` nodes. `branches` counts the steps where no cell was forced, which serves as
-     a rough difficulty score. `cache` (optional Map) reuses filling lists between calls. */
+     `budget` nodes. `branches` counts the steps where no cell was forced: the search effort,
+     which `rate` uses only for puzzles its own steps cannot finish. `cache` (optional Map)
+     reuses filling lists between calls. */
   function countSolutions(n, cages, limit, budget, cache) {
     const N = n * n, K = cages.length, full = ((1 << (n + 1)) - 1) & ~1;
     const rowOf = new Int8Array(N), colOf = new Int8Array(N);
@@ -863,6 +864,224 @@ function sleepierEngine() {
     return st.cand[i] & (1 << v) ? 'o' : 'x';
   }
 
+  /* How hard a puzzle is for a person, estimated by solving it the way a careful person
+     does: one digit at a time, always by the simplest kind of step that works, moving to a
+     harder kind only when the simpler ones have run dry. The kinds, in order:
+       0  a cell whose cage and crossing lines leave one digit (a naked single);
+       1  a digit with one possible cell left in its row or column (a hidden single);
+       2  pencil-mark logic: a digit a cage must place in one line leaves the rest of that
+          line, and two cells of a line that share the same two candidates keep them;
+       3  a proof by contradiction: assume a candidate, follow kinds 0 and 1, reach a dead end;
+       4  the steps above do not finish it within the effort allowed (`RATE.tries`
+          assumptions): what is left is search.
+     `level` is the hardest kind the puzzle needed. `score` adds up the steps: each placement
+     costs less the more placements were open at that moment (an easy board offers many),
+     each round of pencil-mark logic and each proof costs a fixed amount, a proof also costs
+     its length, and the cages add the arithmetic they ask for (log of their fillings).
+     The weights are estimates, not fitted to anyone's solving times.
+     `branches` is the search effort already measured by countSolutions, used at level 4. */
+  const RATE = { hidden: 3, marks: 4, proof: 10, proofStep: 1, search: 100, searchStep: 2, load: 0.1, tries: 4000 };
+  function rate(n, cages, cache, branches) {
+    const N = n * n, K = cages.length, full = ((1 << (n + 1)) - 1) & ~1;
+    const cageOf = new Int16Array(N), size = new Int8Array(K), fills = new Array(K), act = new Array(K), actN = new Int32Array(K);
+    let load = 0, big = 1;
+    for (let k = 0; k < K; k++) {
+      const cg = cages[k], s = cg.cells.length, key = cg.op + cg.target + ':' + cg.cells.join(',');
+      size[k] = s; if (s > big) big = s;
+      for (const i of cg.cells) cageOf[i] = k;
+      let f = cache ? cache.get(key) : null;
+      if (!f) { f = cageFillings(n, cg); if (cache) cache.set(key, f); }
+      fills[k] = f;
+      const T = f.length / s, a = new Int32Array(T);
+      for (let t = 0; t < T; t++) a[t] = t * s;
+      act[k] = a; actN[k] = T;
+      if (T > 1) load += Math.log(T) / Math.LN2;
+    }
+    const pop = new Int8Array(1 << (n + 1));
+    for (let m = 1; m < pop.length; m++) pop[m] = pop[m >> 1] + (m & 1);
+    const sup = new Int32Array(big), list = new Int32Array(2 * N), seen = new Uint8Array(N);
+    let dead = false;
+
+    /* Keep only the fillings of cage k that its cells' candidates allow, and narrow those
+       cells to the digits the surviving fillings use. `top` makes the pruning permanent. */
+    function refresh(k, dom, top) {
+      const cells = cages[k].cells, s = size[k], f = fills[k], a = act[k], m = actN[k];
+      let kept = 0;
+      for (let j = 0; j < s; j++) sup[j] = 0;
+      for (let t = 0; t < m; t++) {
+        const o = a[t];
+        let fits = true;
+        for (let j = 0; j < s; j++) if (!(dom[cells[j]] & (1 << f[o + j]))) { fits = false; break; }
+        if (!fits) continue;
+        for (let j = 0; j < s; j++) sup[j] |= 1 << f[o + j];
+        if (top) a[kept] = o;
+        kept++;
+      }
+      if (top) actN[k] = kept;
+      if (!kept) return false;
+      for (let j = 0; j < s; j++) dom[cells[j]] &= sup[j];
+      return true;
+    }
+    function settle(dom, dirty, top) {
+      for (let k = 0; k < K; k++) if (dirty[k]) { dirty[k] = 0; if (!refresh(k, dom, top)) return false; }
+      return true;
+    }
+    function place(i, v, val, dom, dirty) {
+      const bit = 1 << v, r = (i / n) | 0, c = i % n;
+      val[i] = v; dom[i] = bit; dirty[cageOf[i]] = 1;
+      for (let q = 0; q < n; q++) {
+        for (let pass = 0; pass < 2; pass++) {
+          const p = pass ? q * n + c : r * n + q;
+          if (p === i || !(dom[p] & bit)) continue;
+          if (val[p]) { dead = true; continue; }
+          dom[p] &= ~bit; dirty[cageOf[p]] = 1;
+          if (!dom[p]) dead = true;
+        }
+      }
+    }
+    /* Both fill `list` with (cell, digit) pairs and return how many. */
+    function nakedSingles(val, dom) {
+      let c = 0;
+      for (let i = 0; i < N; i++) if (!val[i] && pop[dom[i]] === 1) { list[2 * c] = i; list[2 * c + 1] = 31 - Math.clz32(dom[i]); c++; }
+      return c;
+    }
+    function hiddenSingles(val, dom) {
+      let c = 0;
+      seen.fill(0);
+      for (let line = 0; line < 2 * n; line++) {
+        const isRow = line < n, a = isRow ? line : line - n;
+        let once = 0, twice = 0, used = 0;
+        for (let b = 0; b < n; b++) {
+          const i = isRow ? a * n + b : b * n + a;
+          if (val[i]) { used |= 1 << val[i]; continue; }
+          twice |= once & dom[i]; once |= dom[i];
+        }
+        const need = full & ~used;
+        if (need & ~once) { dead = true; return 0; }
+        let lone = need & once & ~twice;
+        while (lone) {
+          const bit = lone & -lone; lone ^= bit;
+          for (let b = 0; b < n; b++) {
+            const i = isRow ? a * n + b : b * n + a;
+            if (!val[i] && (dom[i] & bit)) { if (!seen[i]) { seen[i] = 1; list[2 * c] = i; list[2 * c + 1] = 31 - Math.clz32(bit); c++; } break; }
+          }
+        }
+      }
+      return c;
+    }
+
+    const val = new Int8Array(N), dom = new Int32Array(N).fill(full), dirty = new Uint8Array(K).fill(1);
+    const hVal = new Int8Array(N), hDom = new Int32Array(N), hDirty = new Uint8Array(K);
+    let tries = 0;
+
+    /* One round of pencil-mark logic on the real board. True when it removed a candidate. */
+    function markRound() {
+      let changed = false;
+      const strike = function (isRow, a, bit, skipCage, skipA, skipB) {
+        for (let b = 0; b < n; b++) {
+          const i = isRow ? a * n + b : b * n + a;
+          if (val[i] || !(dom[i] & bit) || cageOf[i] === skipCage || i === skipA || i === skipB) continue;
+          dom[i] &= ~bit; dirty[cageOf[i]] = 1; changed = true;
+        }
+      };
+      for (let k = 0; k < K; k++) {
+        const cells = cages[k].cells, s = size[k], f = fills[k], a = act[k], m = actN[k];
+        if (s < 2) continue;
+        for (let j0 = 0; j0 < s; j0++) {
+          for (let pass = 0; pass < 2; pass++) {
+            /* Take each row and column once, at the first cage cell that lies in it. */
+            const isRow = pass === 0, at = isRow ? (cells[j0] / n) | 0 : cells[j0] % n;
+            let first = true, inLine = 0, open = 0;
+            for (let j = 0; j < s; j++) {
+              const same = (isRow ? (cells[j] / n) | 0 : cells[j] % n) === at;
+              if (!same) continue;
+              if (j < j0) first = false;
+              inLine |= 1 << j; if (!val[cells[j]]) open++;
+            }
+            if (!first || open < 2) continue;
+            let must = full;
+            for (let t = 0; t < m && must; t++) {
+              const o = a[t];
+              let here = 0;
+              for (let j = 0; j < s; j++) if (inLine & (1 << j)) here |= 1 << f[o + j];
+              must &= here;
+            }
+            while (must) { const bit = must & -must; must ^= bit; strike(isRow, at, bit, k, -1, -1); }
+          }
+        }
+      }
+      for (let line = 0; line < 2 * n; line++) {
+        const isRow = line < n, a = isRow ? line : line - n;
+        for (let b = 0; b < n; b++) {
+          const i = isRow ? a * n + b : b * n + a;
+          if (val[i] || pop[dom[i]] !== 2) continue;
+          for (let d = b + 1; d < n; d++) {
+            const j = isRow ? a * n + d : d * n + a;
+            if (val[j] || dom[j] !== dom[i]) continue;
+            let pair = dom[i];
+            while (pair) { const bit = pair & -pair; pair ^= bit; strike(isRow, a, bit, -1, i, j); }
+          }
+        }
+      }
+      return changed;
+    }
+    /* Assume cell i holds v and follow the forced steps. Returns how many digits were
+       placed before a dead end, or -1 when no dead end turns up. */
+    function assume(i, v) {
+      hVal.set(val); hDom.set(dom); hDirty.fill(0);
+      dead = false; tries++;
+      place(i, v, hVal, hDom, hDirty);
+      for (let steps = 1; ; steps++) {
+        if (dead || !settle(hDom, hDirty, false)) { dead = false; return steps; }
+        let c = nakedSingles(hVal, hDom);
+        if (!c) { c = hiddenSingles(hVal, hDom); if (dead) { dead = false; return steps; } }
+        if (!c) return -1;
+        place(list[0], list[1], hVal, hDom, hDirty);
+      }
+    }
+    /* The shortest proof among the cells with the fewest candidates. Removes that candidate
+       and returns the proof's length, or 0 when no assumption leads to a dead end. */
+    function refute() {
+      for (let want = 2; want <= n; want++) {
+        let best = -1, cell = -1, digit = 0, spent = false;
+        scan: for (let i = 0; i < N; i++) {
+          if (val[i] || pop[dom[i]] !== want) continue;
+          for (let v = 1; v <= n; v++) {
+            if (!(dom[i] & (1 << v))) continue;
+            if (tries >= RATE.tries) { spent = true; break scan; }   /* enough effort: use what was found */
+            const len = assume(i, v);
+            if (len > 0 && (best < 0 || len < best)) { best = len; cell = i; digit = v; }
+          }
+        }
+        if (best > 0) { dom[cell] &= ~(1 << digit); dirty[cageOf[cell]] = 1; return best; }
+        if (spent) return 0;
+      }
+      return 0;
+    }
+
+    let level = 0, left = N, naked = 0, hidden = 0, marks = 0, proofs = 0, proofLen = 0, broken = false;
+    while (left) {
+      if (!settle(dom, dirty, true)) { broken = true; break; }
+      let c = nakedSingles(val, dom);
+      if (c) { naked += 1 / c; place(list[0], list[1], val, dom, dirty); left--; if (dead) { broken = true; break; } continue; }
+      c = hiddenSingles(val, dom);
+      if (dead) { broken = true; break; }
+      if (c) { hidden += 1 / c; if (level < 1) level = 1; place(list[0], list[1], val, dom, dirty); left--; if (dead) { broken = true; break; } continue; }
+      if (markRound()) { marks++; if (level < 2) level = 2; continue; }
+      const len = refute();
+      if (len) { proofs++; proofLen += len; level = 3; continue; }
+      level = 4; break;
+    }
+    const b = branches || 0;
+    let score = naked + RATE.hidden * hidden + RATE.marks * marks + RATE.proof * proofs + RATE.proofStep * proofLen + RATE.load * load;
+    if (level === 4) score += RATE.search + RATE.searchStep * b + left;
+    return {
+      level: level, score: Math.round(score * 100) / 100, broken: broken, left: left, tries: tries,
+      parts: { naked: naked, hidden: hidden, marks: marks, proofs: proofs, proofLen: proofLen, load: load, branches: b },
+      grid: Array.from(val), open: Array.from(dom)
+    };
+  }
+
   function generate(opts) {
     const n = Math.max(3, Math.min(9, opts.n | 0));
     const diff = PROFILES[opts.diff] ? opts.diff : 'medium';
@@ -960,7 +1179,10 @@ function sleepierEngine() {
         const cages = build();
         const res = countSolutions(n, cages, 2, nodeBudget, fillCache);
         if (res.aborted) return null;
-        if (res.count === 1) return { sol: sol, cages: cages, score: res.branches, repairs: rep };
+        if (res.count === 1) {
+          const r = rate(n, cages, fillCache, res.branches);
+          return { sol: sol, cages: cages, score: r.score, level: r.level, parts: r.parts, repairs: rep };
+        }
         /* Two solutions: re-cut the cages around the cells where they disagree. */
         let other = res.found[0];
         for (let i = 0; i < N; i++) if (other[i] !== sol[i]) { other = null; break; }
@@ -990,11 +1212,20 @@ function sleepierEngine() {
       if (c) pool.push(c);
     }
     pool.sort(function (x, y) { return x.score - y.score; });
-    const pick = diff === 'easy' || diff === 'easiest' ? pool[0] : diff === 'hard' ? pool[pool.length - 1] : pool[(pool.length - 1) >> 1];
-    return { n: n, diff: diff, seed: seed, solution: pick.sol, cages: pick.cages, score: pick.score, tries: tries, relaxed: relaxed, ms: Date.now() - t0 };
+    let pick = diff === 'easy' || diff === 'easiest' ? pool[0] : pool[(pool.length - 1) >> 1];
+    if (diff === 'hard') {
+      /* The hardest of the pool that reasoning can still finish; one that needs search only
+         when there is nothing else. */
+      pick = pool[pool.length - 1];
+      for (let q = pool.length - 1; q >= 0; q--) if (pool[q].level < 4) { pick = pool[q]; break; }
+    }
+    return {
+      n: n, diff: diff, seed: seed, solution: pick.sol, cages: pick.cages, score: pick.score, level: pick.level, parts: pick.parts,
+      pool: pool.length, tries: tries, relaxed: relaxed, ms: Date.now() - t0
+    };
   }
 
-  return { generate: generate, countSolutions: countSolutions, candidates: candidates, steps: steps, stepFor: stepFor, LADDER: LADDER, satisfied: satisfied, latinSquare: latinSquare, mulberry32: mulberry32 };
+  return { generate: generate, rate: rate, countSolutions: countSolutions, candidates: candidates, steps: steps, stepFor: stepFor, LADDER: LADDER, satisfied: satisfied, latinSquare: latinSquare, mulberry32: mulberry32 };
 }
 </script>
 
@@ -1273,7 +1504,7 @@ function sleepierEngine() {
     if (!settings.record || !game || !Array.isArray(game.log)) return;
     if (!game.log.some(function (e) { return e[1] === 'v' || e[1] === 'n'; })) return;
     const rec = {
-      id: game.gid, at: game.at, n: game.n, diff: game.diff, seed: game.seed,
+      id: game.gid, at: game.at, n: game.n, diff: game.diff, seed: game.seed, rating: game.rating,
       cages: game.cages.map(function (cg) { return [cg.op, cg.target, cg.cells]; }),
       solution: game.solution.join(''), ms: Math.round(game.elapsed), hints: game.hints, done: game.done, log: game.log
     };
@@ -1552,7 +1783,7 @@ function sleepierEngine() {
       const N = p.n * p.n;
       archive();   /* an unfinished puzzle being replaced is still part of the record */
       game = {
-        n: p.n, diff: p.diff, seed: p.seed, solution: p.solution, cages: p.cages,
+        n: p.n, diff: p.diff, seed: p.seed, solution: p.solution, cages: p.cages, rating: [p.level, p.score],
         values: new Array(N).fill(0), notes: new Array(N).fill(0), hinted: [], hints: 0, elapsed: 0, done: false,
         gid: newId(), at: new Date().toISOString(), log: []
       };
