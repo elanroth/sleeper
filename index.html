@@ -167,8 +167,12 @@ svg.line { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: ro
 .toast {
   position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 3; margin: 0;
   padding: 8px 14px; border-radius: 999px; background: var(--ink); color: var(--paper);
-  font-size: 0.9rem; white-space: nowrap;
+  font-size: 0.9rem; line-height: 1.35; width: max-content; max-width: min(94%, 440px);
 }
+.toast.long { border-radius: 14px; padding: 10px 14px; }
+/* The cells a hint is talking about. */
+.cell.lit { background: var(--same); }
+.cell.lit.sel, .cell.sel { background: var(--sel); }
 
 /* ---- digits and tools: nothing boxed ---- */
 .pad { flex: none; width: 100%; max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; gap: 2px; }
@@ -273,6 +277,7 @@ details.how p { max-width: 62ch; margin-bottom: 10px; font-family: var(--face); 
 .lead { font-family: var(--face); font-size: 1.12rem; line-height: 1.4; }
 .stats { margin: 0; display: grid; grid-template-columns: 1fr auto; gap: 7px 16px; font-size: 0.95rem; }
 .stats dt { color: var(--muted); }
+.stats dt small { display: block; font-size: 0.8rem; }
 .stats dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; font-weight: 500; }
 .tip { padding: 12px 14px; border-radius: 10px; background: var(--same); font-size: 0.95rem; line-height: 1.45; }
 .tip b { display: block; margin-bottom: 2px; font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--purple); }
@@ -430,6 +435,7 @@ details.how p { max-width: 62ch; margin-bottom: 10px; font-family: var(--face); 
       <p>The green pencil is for possibilities. Tap it, tap one or more empty cells, then tap digits: each digit is pencilled into every cell you chose. Tap the pencil again to go back to writing answers. Tapping an empty cell twice quickly does the same as the pencil, starting with that cell.</p>
       <p>A digit already written in a cell's row or column cannot be pencilled there: the digit in the way flashes red instead.</p>
       <p>Tap a cell that holds a number to light up every other cell with the same number.</p>
+      <p>A hint does not hand over a digit straight away. It finds the easiest step on the board, lights the cells involved and says what to look for. Tap hint again and it writes the digit. If a digit on the board is wrong, the hint marks that first.</p>
     </details>
     <div class="actions"><button class="btn" type="button" data-close>Done</button></div>
   </div>
@@ -712,6 +718,151 @@ function sleepierEngine() {
     return cand;
   }
 
+  /* The ladder of solving steps, easiest first. For a board whose digits are all correct,
+     `steps` lists every digit each step can place right now:
+       g  a one-cell cage holds its target
+       e  the last empty cell of a row or column
+       s  the only digit a cell can take (its cage's fillings against its row and column)
+       l  the only cell a digit can go in along a row or column
+       m  line total: a row or column sums to n(n+1)/2, and the + cages lying wholly inside
+          it, with the digits already written, account for all of it but one cell
+       p  locked set: two or three cells of a line that share two or three digits take
+          those digits from the rest of the line, which leaves a digit placeable
+       c  chain: cages, single digits and locked sets narrowed against each other until
+          nothing more changes
+     `level` is the easiest step with anything to place, or 'o' when none has (trial and
+     error is needed). Every listed digit is forced, so it agrees with the solution. */
+  const LADDER = ['g', 'e', 's', 'l', 'm', 'p', 'c'];
+  function steps(n, cages, values, cache) {
+    const N = n * n, full = ((1 << (n + 1)) - 1) & ~1;
+    const cand = candidates(n, cages, values, cache);
+    const cageOf = new Int16Array(N);
+    for (let k = 0; k < cages.length; k++) for (const i of cages[k].cells) cageOf[i] = k;
+    const moves = { g: [], e: [], s: [], l: [], m: [], p: [], c: [] }, seen = new Set();
+    const one = function (m) { return m && !(m & (m - 1)); };
+    const digit = function (m) { let v = 0; while (m > 1) { m >>= 1; v++; } return v; };
+    const count = function (m) { let c = 0; while (m) { m &= m - 1; c++; } return c; };
+    const lines = [];
+    for (let line = 0; line < 2 * n; line++) {
+      const row = line < n, a = row ? line : line - n, cells = [], empty = [];
+      let used = 0;
+      for (let b = 0; b < n; b++) {
+        const i = row ? a * n + b : b * n + a;
+        cells.push(i);
+        if (values[i]) used |= 1 << values[i]; else empty.push(i);
+      }
+      lines.push({ row: row, a: a, cells: cells, empty: empty, need: full & ~used });
+    }
+    const add = function (lv, mv) { moves[lv].push(mv); seen.add(mv.i * 16 + mv.v); };
+    /* Digits placeable from a candidate table: a cell down to one digit, or a digit down to one cell. */
+    const singles = function (cd) {
+      const out = [];
+      for (let i = 0; i < N; i++) if (!values[i] && one(cd[i])) out.push({ i: i, v: digit(cd[i]) });
+      for (const ln of lines) for (let v = 1; v <= n; v++) {
+        if (!(ln.need & (1 << v))) continue;
+        let at = -1, c = 0;
+        for (const i of ln.empty) if (cd[i] & (1 << v)) { c++; at = i; }
+        if (c === 1) out.push({ i: at, v: v, row: ln.row, a: ln.a });
+      }
+      return out;
+    };
+    /* Sets of two or three empty cells in a line whose candidates are two or three digits. */
+    const locked = function (cd, ln, each) {
+      const e = ln.empty;
+      for (let x = 0; x < e.length; x++) for (let y = x + 1; y < e.length; y++) {
+        const m2 = cd[e[x]] | cd[e[y]];
+        if (e.length > 2 && cd[e[x]] && cd[e[y]] && count(m2) === 2) each([e[x], e[y]], m2);
+        if (e.length > 3) for (let z = y + 1; z < e.length; z++) {
+          const m3 = m2 | cd[e[z]];
+          if (cd[e[x]] && cd[e[y]] && cd[e[z]] && count(m3) === 3) each([e[x], e[y], e[z]], m3);
+        }
+      }
+    };
+
+    for (const cg of cages) if (cg.cells.length === 1 && !values[cg.cells[0]]) add('g', { i: cg.cells[0], v: cg.target });
+    for (const ln of lines) if (ln.empty.length === 1) add('e', { i: ln.empty[0], v: digit(ln.need), row: ln.row, a: ln.a });
+    for (let i = 0; i < N; i++) if (!values[i] && one(cand[i])) add('s', { i: i, v: digit(cand[i]) });
+    for (const mv of singles(cand)) if (mv.a !== undefined) add('l', mv);
+    for (const ln of lines) {
+      if (ln.empty.length < 2) continue;
+      let known = 0, open = -1, opens = 0;
+      const counted = new Set();
+      for (const i of ln.cells) {
+        const k = cageOf[i], cg = cages[k];
+        let inside = cg.op === '+';
+        if (inside) for (const j of cg.cells) if ((ln.row ? (j / n) | 0 : j % n) !== ln.a) { inside = false; break; }
+        if (inside) { if (!counted.has(k)) { counted.add(k); known += cg.target; } }
+        else if (values[i]) known += values[i];
+        else { opens++; open = i; }
+      }
+      const v = n * (n + 1) / 2 - known;
+      if (opens === 1 && counted.size && v >= 1 && v <= n) add('m', { i: open, v: v, row: ln.row, a: ln.a, known: known });
+    }
+    const base = new Set(seen);
+    for (const ln of lines) locked(cand, ln, function (set, mask) {
+      const cd = cand.slice();
+      let cut = false;
+      for (const i of ln.empty) if (set.indexOf(i) < 0 && (cd[i] & mask)) { cd[i] &= ~mask; cut = true; }
+      if (!cut) return;
+      for (const mv of singles(cd)) {
+        const key = mv.i * 16 + mv.v;
+        if (base.has(key) || seen.has(key)) continue;
+        add('p', { i: mv.i, v: mv.v, row: ln.row, a: ln.a, set: set, mask: mask });
+      }
+    });
+    /* Chain: everything above, repeated on the narrowed table until it stops changing. */
+    const cd = cand.slice();
+    let changed = true, sound = true;
+    for (let pass = 0; changed && sound && pass < 80; pass++) {
+      changed = false;
+      for (const cg of cages) {
+        const cells = cg.cells, sz = cells.length, key = cg.op + cg.target + ':' + cells.join(',');
+        let f = cache ? cache.get(key) : null;
+        if (!f) { f = cageFillings(n, cg); if (cache) cache.set(key, f); }
+        const allow = new Array(sz).fill(0);
+        for (let o = 0; o < f.length; o += sz) {
+          let fits = true;
+          for (let j = 0; j < sz; j++) {
+            const i = cells[j], v = f[o + j];
+            if (values[i] ? values[i] !== v : !(cd[i] & (1 << v))) { fits = false; break; }
+          }
+          if (fits) for (let j = 0; j < sz; j++) allow[j] |= 1 << f[o + j];
+        }
+        for (let j = 0; j < sz; j++) {
+          const i = cells[j];
+          if (values[i] || (cd[i] & allow[j]) === cd[i]) continue;
+          cd[i] &= allow[j]; changed = true;
+          if (!cd[i]) sound = false;
+        }
+      }
+      for (const ln of lines) {
+        for (const i of ln.empty) if (one(cd[i])) for (const j of ln.empty) if (j !== i && (cd[j] & cd[i])) { cd[j] &= ~cd[i]; changed = true; if (!cd[j]) sound = false; }
+        for (let v = 1; v <= n; v++) {
+          const bit = 1 << v;
+          if (!(ln.need & bit)) continue;
+          let at = -1, c = 0;
+          for (const i of ln.empty) if (cd[i] & bit) { c++; at = i; }
+          if (c === 0) sound = false;
+          else if (c === 1 && cd[at] !== bit) { cd[at] = bit; changed = true; }
+        }
+        locked(cd, ln, function (set, mask) {
+          for (const i of ln.empty) if (set.indexOf(i) < 0 && (cd[i] & mask)) { cd[i] &= ~mask; changed = true; if (!cd[i]) sound = false; }
+        });
+      }
+    }
+    if (sound) for (let i = 0; i < N; i++) if (!values[i] && one(cd[i]) && !seen.has(i * 16 + digit(cd[i]))) add('c', { i: i, v: digit(cd[i]) });
+
+    let level = 'o';
+    for (const lv of LADDER) if (moves[lv].length) { level = lv; break; }
+    return { level: level, moves: moves, cand: cand };
+  }
+  /* The easiest step that places digit v in cell i: a ladder letter, 'o' when no step does,
+     'x' when the digit is already ruled out. */
+  function stepFor(st, i, v) {
+    for (const lv of LADDER) for (const mv of st.moves[lv]) if (mv.i === i && mv.v === v) return lv;
+    return st.cand[i] & (1 << v) ? 'o' : 'x';
+  }
+
   function generate(opts) {
     const n = Math.max(3, Math.min(9, opts.n | 0));
     const diff = PROFILES[opts.diff] ? opts.diff : 'medium';
@@ -843,7 +994,7 @@ function sleepierEngine() {
     return { n: n, diff: diff, seed: seed, solution: pick.sol, cages: pick.cages, score: pick.score, tries: tries, relaxed: relaxed, ms: Date.now() - t0 };
   }
 
-  return { generate: generate, countSolutions: countSolutions, candidates: candidates, satisfied: satisfied, latinSquare: latinSquare, mulberry32: mulberry32 };
+  return { generate: generate, countSolutions: countSolutions, candidates: candidates, steps: steps, stepFor: stepFor, LADDER: LADDER, satisfied: satisfied, latinSquare: latinSquare, mulberry32: mulberry32 };
 }
 </script>
 
@@ -921,6 +1072,8 @@ function sleepierEngine() {
   let cageOf = [], cellEls = [], valEls = [], noteEls = [], tagEls = [], noteKey = [], keyEls = [];
   let lastTick = performance.now(), ticks = 0, toastTimer = 0, flashTimer = 0, lastTap = { i: -1, t: 0 };
   let fillCache = new Map();
+  /* The hint on show: its cell, the cells it points at, and the board it was worked out for. */
+  let coach = null;
 
   /* Type inside the board is sized from the board's real width. */
   function measure() {
@@ -941,12 +1094,14 @@ function sleepierEngine() {
   function save() { if (game) store.set('sleepier.game', game); }
   function ready() { return !!game && !game.done && !busy; }
   function inProgress() { return !!game && !game.done && (game.values.some(Boolean) || game.notes.some(Boolean)); }
-  function toast(msg) {
+  function toast(msg, ms) {
     const t = $('toast');
     t.textContent = msg; t.hidden = false;
+    t.classList.toggle('long', !!ms);
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { t.hidden = true; }, 2200);
+    toastTimer = setTimeout(function () { t.hidden = true; }, ms || 2200);
   }
+  $('toast').addEventListener('click', function () { $('toast').hidden = true; });
   function applyTheme() {
     if (settings.theme === 'light' || settings.theme === 'dark') root.setAttribute('data-theme', settings.theme);
     else if (hostTheme) root.setAttribute('data-theme', hostTheme);
@@ -1046,6 +1201,7 @@ function sleepierEngine() {
     const n = game.n, N = n * n, v = game.values;
     const a = settings.flags ? analyse() : null;
     const sv = !marking && sel >= 0 ? v[sel] : 0;   /* the number to light up everywhere */
+    if (coach && coach.key !== v.join('')) coach = null;
     const counts = new Array(n + 1).fill(0);
     for (let i = 0; i < N; i++) {
       const el = cellEls[i], r = (i / n) | 0, c = i % n, cg = game.cages[cageOf[i]];
@@ -1053,6 +1209,7 @@ function sleepierEngine() {
       el.classList.toggle('sel', !marking && i === sel);
       el.classList.toggle('same', sv > 0 && i !== sel && v[i] === sv);
       el.classList.toggle('picked', marking && group.has(i));
+      el.classList.toggle('lit', !!coach && !marking && coach.cells.indexOf(i) >= 0);
       el.classList.toggle('dup', !!a && a.dup.has(i));
       el.classList.toggle('wrong', wrong.has(i));
       el.classList.toggle('hinted', game.hinted.indexOf(i) >= 0);
@@ -1083,14 +1240,15 @@ function sleepierEngine() {
 
   /* ---- the record of play ----
      Each game keeps a log of what was done and when: [tenths of a second, kind, ...].
-       v  cell, digit (0 = cleared), how, candidates, right   a digit written
+       v  cell, digit (0 = cleared), step, level, right       a digit written
        n  cells, digit, 1 = added / 0 = removed               pencil marks
        b  digit                                               a pencil mark refused
-       e  cell or cells   u   h  cell   c  wrong count        erase, undo, hint, check
-     `how` says what the board allowed when the digit went in:
-       g  a one-cell cage              s  the only digit left for that cell
-       l  the only cell left for that digit in its row or column
-       o  neither: further reasoning, or a guess              x  already ruled out */
+       h  cell, level, 1 = digit shown / 0 = step explained   a hint
+       e  cell or cells   u   c  wrong count                  erase, undo, check
+     `level` is the easiest step on the engine's ladder that could place anything on the
+     board at that moment, and `step` the easiest that places this digit ('o' none, 'x'
+     ruled out). Both are '?' when a wrong digit on the board makes the question moot.
+     Records made before the ladder hold a letter and a count there instead. */
   function logEv(ev) {
     if (!settings.record || !game) return;
     if (!Array.isArray(game.log)) game.log = [];
@@ -1098,25 +1256,12 @@ function sleepierEngine() {
     ev.unshift(Math.round(game.elapsed / 100));
     game.log.push(ev);
   }
-  function bits(m) { let c = 0; while (m) { m &= m - 1; c++; } return c; }
-  function classify(i, v) {
-    const n = game.n;
-    if (game.cages[cageOf[i]].cells.length === 1) return ['g', 1];
-    let cand;
+  /* The ladder for the board as it stands, leaving cell `skip` out. Null if a digit is wrong. */
+  function study(skip) {
     const vals = game.values.slice();
-    vals[i] = 0;
-    try { cand = E.candidates(n, game.cages, vals, fillCache); } catch (e) { return ['o', 0]; }
-    const bit = 1 << v, k = bits(cand[i]);
-    if (!(cand[i] & bit)) return ['x', k];
-    if (cand[i] === bit) return ['s', 1];
-    const r = (i / n) | 0, c = i % n;
-    let inRow = false, inCol = false;
-    for (let q = 0; q < n; q++) {
-      const a = r * n + q, b = q * n + c;
-      if (a !== i && !vals[a] && (cand[a] & bit)) inRow = true;
-      if (b !== i && !vals[b] && (cand[b] & bit)) inCol = true;
-    }
-    return [inRow && inCol ? 'o' : 'l', k];
+    if (skip >= 0) vals[skip] = 0;
+    for (let i = 0; i < vals.length; i++) if (vals[i] && vals[i] !== game.solution[i]) return null;
+    try { return E.steps(game.n, game.cages, vals, fillCache); } catch (e) { return null; }
   }
   function savePlayed() {
     while (played.length > 150) played.shift();
@@ -1164,7 +1309,7 @@ function sleepierEngine() {
     const rec = { i: i, v: game.values[i], m: game.notes[i], others: [] };
     const nv = game.values[i] === v ? 0 : v;
     if (settings.record) {
-      if (nv) { const how = classify(i, nv); logEv(['v', i, nv, how[0], how[1], nv === game.solution[i] ? 1 : 0]); }
+      if (nv) { const st = study(i); logEv(['v', i, nv, st ? E.stepFor(st, i, nv) : '?', st ? st.level : '?', nv === game.solution[i] ? 1 : 0]); }
       else logEv(['v', i, 0]);
     }
     setValue(i, nv, rec);
@@ -1259,24 +1404,66 @@ function sleepierEngine() {
     }
     after();
   }
+  const STEP = {
+    g: 'Single-cell cages', e: 'Last cell in a line', s: 'Only digit a cell can take', l: 'Only cell for a digit',
+    m: 'Line totals', p: 'Locked pairs and triples', c: 'Chains of eliminations', o: 'Trial and error'
+  };
+  function lineName(mv) { return (mv.row ? 'row ' : 'column ') + (mv.a + 1); }
+  function lineCells(mv) { const n = game.n, out = []; for (let b = 0; b < n; b++) out.push(mv.row ? mv.a * n + b : b * n + mv.a); return out; }
+  function maskDigits(m) { const out = []; for (let d = 1; d <= 9; d++) if (m & (1 << d)) out.push(d); return out.length === 2 ? out.join(' and ') : out.slice(0, -1).join(', ') + ' and ' + out[out.length - 1]; }
+  /* What a hint says, and which cells it lights, for one step of the ladder. */
+  function explain(lv, mv) {
+    const n = game.n, cg = game.cages[cageOf[mv.i]], clue = cg.target + SYM[cg.op];
+    if (lv === 'g') return { text: 'This cage is a single cell, so it simply holds its number.', cells: [] };
+    if (lv === 'e') return { text: 'This is the last empty cell in ' + lineName(mv) + '. Which digit is the ' + (mv.row ? 'row' : 'column') + ' still missing?', cells: lineCells(mv) };
+    if (lv === 's') return { text: 'Only one digit fits here. List the ways to make ' + clue + ', then cross off every digit already in this row and column.', cells: cg.cells };
+    if (lv === 'l') return { text: 'Look along ' + lineName(mv) + ' for ' + mv.v + '. Every other empty cell there is ruled out by its cage or its crossing line, so it goes here.', cells: lineCells(mv) };
+    if (lv === 'm') return { text: 'Add up ' + lineName(mv) + '. It must total ' + (n * (n + 1) / 2) + ', and the cages and digits inside it already account for ' + mv.known + '. This cell is the difference.', cells: lineCells(mv) };
+    if (lv === 'p') return { text: 'In ' + lineName(mv) + ', the lit cells can only hold ' + maskDigits(mv.mask) + ' between them. Take those digits away from the rest of the ' + (mv.row ? 'row' : 'column') + ' and one digit is left here.', cells: mv.set };
+    return { text: 'This one takes a chain. Narrow each cage to the fillings its neighbours still allow, and keep going: this cell ends up with one digit.', cells: cg.cells };
+  }
+  function reveal(i, level) {
+    const v = game.values, s = game.solution;
+    logEv(['h', i, level, 1]);
+    const rec = { i: i, v: v[i], m: game.notes[i], others: [], hint: true };
+    setValue(i, s[i], rec);
+    game.hinted.push(i);
+    remember(rec);
+    sel = i; coach = null;
+    after();
+  }
+  /* A hint first shows any wrong digits; then explains the easiest step on the board and
+     where it is; then, asked again on the same board, writes that digit in. */
   function hint() {
     lastTap.i = -1;
     if (!ready() || marking) return;
-    const v = game.values, s = game.solution;
-    let i = sel;
-    if (i < 0 || v[i] === s[i]) {
-      const open = [];
-      for (let j = 0; j < v.length; j++) if (v[j] !== s[j]) open.push(j);
-      if (!open.length) return;
-      i = open[(Math.random() * open.length) | 0];
+    const v = game.values, s = game.solution, bad = [], open = [];
+    for (let j = 0; j < v.length; j++) { if (v[j] && v[j] !== s[j]) bad.push(j); if (v[j] !== s[j]) open.push(j); }
+    if (!open.length) return;
+    if (bad.length) {
+      wrong = new Set(bad); game.hints++;
+      logEv(['h', -1, '?', 0]);
+      paint(); save();
+      toast(bad.length === 1 ? 'One digit is wrong. Fix it first.' : bad.length + ' digits are wrong. Fix them first.');
+      return;
     }
-    logEv(['h', i]);
-    const rec = { i: i, v: v[i], m: game.notes[i], others: [], hint: true };
-    setValue(i, s[i], rec);
-    game.hinted.push(i); game.hints++;
-    remember(rec);
-    sel = i;
-    after();
+    if (coach && coach.key === v.join('')) { reveal(coach.i, coach.level); return; }
+    const st = study(-1);
+    game.hints++;
+    if (!st || st.level === 'o') {
+      toast('No simple step here, so here is a digit.');
+      reveal(sel >= 0 && !v[sel] ? sel : open[(Math.random() * open.length) | 0], 'o');
+      return;
+    }
+    const list = st.moves[st.level];
+    let mv = list[0];
+    for (const m of list) if (m.i === sel) { mv = m; break; }   /* prefer the cell already chosen */
+    const say = explain(st.level, mv);
+    logEv(['h', mv.i, st.level, 0]);
+    sel = mv.i;
+    coach = { i: mv.i, level: st.level, key: v.join(''), cells: say.cells };
+    paint(); save();
+    toast(say.text + ' Tap hint again for the digit.', 12000);
   }
   function check() {
     if (!ready()) return;
@@ -1546,35 +1733,50 @@ function sleepierEngine() {
   $('faceBtn').addEventListener('click', function () { $('menuDlg').close(); openDlg($('faceDlg')); });
 
   /* ---- Your play: what the record shows, worked out on this device ---- */
+  const TIP = {
+    e: 'When a row or column has one empty cell, it takes whichever digit is missing. Worth a glance after every digit you write.',
+    s: 'Pick a cell, list every way its cage can reach the target, then cross off the digits already in its row and column. When one is left, write it.',
+    l: 'Pick a row and a digit it still needs, and ask where that digit can go. If every empty cell but one is ruled out by its cage or its column, it goes there, even if that cell still looks open.',
+    m: 'Every row and column adds up to the same total (21 on a 6-wide board). When the + cages lying inside a line, and the digits already written, cover all but one cell, that cell is the total minus the rest.',
+    p: 'When two cells in a line can only be the same two digits, say 2 and 5, nothing else in that line can be 2 or 5. Pencil the pair, then look at what the rest of the line has left. The same works for three cells sharing three digits.',
+    c: 'Hard boards need several narrowings in a row. Pencil every cage\u2019s possible digits, then let each line and cage trim its neighbours until a cell is down to one.',
+    o: 'When nothing is forced, pick a cell with two candidates, try one in pencil, and follow it until it breaks or the board falls.'
+  };
+  function median(a) { if (!a.length) return 0; const b = a.slice().sort(function (x, y) { return x - y; }); return b[b.length >> 1]; }
+  /* Per step of the ladder: how often it was the easiest thing on the board when a digit
+     went in or a hint was asked for, how often the digit was right, and how long it took. */
   function summarise() {
-    const t = { games: 0, solved: 0, placed: 0, right: 0, g: 0, s: 0, l: 0, o: 0, x: 0, marks: 0, markGames: 0, undos: 0, hints: 0, checks: 0, gaps: [] };
+    const t = { games: 0, solved: 0, placed: 0, right: 0, marks: 0, undos: 0, hints: 0, checks: 0, step: {} };
+    E.LADDER.concat(['o']).forEach(function (lv) { t.step[lv] = { seen: 0, got: 0, waits: [] }; });
     played.forEach(function (rec) {
       if (!rec || !Array.isArray(rec.log)) return;
       t.games++; if (rec.done) t.solved++;
       t.hints += rec.hints | 0;
-      let last = -1, usedMarks = false;
+      let last = 0;
       rec.log.forEach(function (e) {
         if (!Array.isArray(e)) return;
         if (e[1] === 'v' && e[3] > 0) {
           t.placed++; if (e[6]) t.right++;
-          if (e[4] in t) t[e[4]]++;
-          if (last >= 0 && e[0] - last < 3000) t.gaps.push(e[0] - last);
+          const st = typeof e[5] === 'string' ? t.step[e[5]] : null;
+          if (st) { st.seen++; if (e[6]) { st.got++; st.waits.push(e[0] - last); } }
           last = e[0];
-        } else if (e[1] === 'n' && e[4]) { t.marks += Array.isArray(e[2]) ? e[2].length : 1; usedMarks = true; }
+        } else if (e[1] === 'h') {
+          const st = typeof e[3] === 'string' && (e[4] === 0 || e[3] === 'o') ? t.step[e[3]] : null;
+          if (st) st.seen++;
+          last = e[0];
+        } else if (e[1] === 'n' && e[4]) t.marks += Array.isArray(e[2]) ? e[2].length : 1;
         else if (e[1] === 'u') t.undos++;
         else if (e[1] === 'c') t.checks++;
       });
-      if (usedMarks) t.markGames++;
     });
-    t.gaps.sort(function (a, b) { return a - b; });
-    t.pace = t.gaps.length ? t.gaps[t.gaps.length >> 1] / 10 : 0;
     return t;
   }
   function pct(a, b) { return b ? Math.round(100 * a / b) + '%' : '–'; }
+  function secs(tenths) { const x = tenths / 10; return x < 10 ? x.toFixed(1) + ' s' : Math.round(x) + ' s'; }
   function drawPlay() {
     archive();
-    const t = summarise(), rows = [], reasoned = t.s + t.l + t.o + t.x;
-    let style = '', tip = '';
+    const t = summarise(), rows = [];
+    let style = '', tip = '', tipHead = 'A move to try';
     if (!t.placed) {
       style = settings.record ? 'Nothing recorded yet. Play a puzzle and this page fills in.' : 'Recording is off, so there is nothing to show.';
     } else {
@@ -1586,18 +1788,25 @@ function sleepierEngine() {
         : acc < 0.88 ? ' You try things out: about one digit in ' + Math.max(2, Math.round(1 / (1 - acc))) + ' gets changed later.' : '';
       style = pencil + care;
       rows.push(['Games recorded', t.games + (t.solved < t.games ? ' (' + t.solved + ' solved)' : '')]);
-      rows.push(['Digits written', String(t.placed)]);
-      rows.push(['Right the first time', pct(t.right, t.placed)]);
-      rows.push(['Only digit the cell could take', pct(t.s, reasoned)]);
-      rows.push(['Only cell left in its row or column', pct(t.l, reasoned)]);
-      rows.push(['Further reasoning, or a guess', pct(t.o + t.x, reasoned)]);
-      if (t.pace) rows.push(['Typical time between digits', t.pace < 10 ? t.pace.toFixed(1) + ' s' : Math.round(t.pace) + ' s']);
+      rows.push(['Digits written, right first time', t.placed + ', ' + pct(t.right, t.placed)]);
       rows.push(['Undos, hints, checks', t.undos + ', ' + t.hints + ', ' + t.checks]);
-      /* One move to try, chosen from what the record shows least of. */
-      if (reasoned >= 20 && t.l / reasoned < 0.08) tip = 'Scan a row for a missing digit. Ask where it can still go: if every cell but one is ruled out by its cage or its column, the digit goes there, even when that cell still looks open.';
-      else if (acc < 0.9) tip = 'Before writing in a cage, list every way to make its target. A 3-cell 6+ can only be 1, 2, 3 in some order, so no other digit belongs in it.';
-      else if (perMove <= 0.1 && reasoned && (t.o + t.x) / reasoned > 0.3) tip = 'Pencil pairs. When a two-cell cage in one row can only be, say, 2 and 5, mark both cells. Those two digits are then spoken for and come out of the rest of that row.';
-      else tip = 'Use what a row adds up to. Every row and column of a ' + (game ? game.n : 6) + '-wide board sums to ' + ((game ? game.n : 6) * ((game ? game.n : 6) + 1) / 2) + ', so when cages cover all but one cell of a line, that cell is the total minus the cage targets.';
+      /* The ladder: for each step, the times it was the easiest thing available. */
+      const base = median(t.step.s.waits.concat(t.step.l.waits)) || 0;
+      let worst = '', worstScore = 0, unmet = '';
+      E.LADDER.concat(['o']).forEach(function (lv) {
+        const st = t.step[lv];
+        if (lv === 'g') return;
+        if (!st.seen) { if (!unmet && lv !== 'o' && lv !== 'e') unmet = lv; return; }
+        const wait = median(st.waits);
+        rows.push([STEP[lv], st.got + ' of ' + st.seen + (st.waits.length ? ', ' + secs(wait) : ''), 'found when it was the easiest step, typical wait']);
+        if (st.seen < 4 || lv === 'e') return;
+        const miss = 1 - st.got / st.seen, slow = base ? wait / base : 1;
+        const score = (miss > 0.2 ? miss : 0) + (slow > 2.5 ? slow / 10 : 0);
+        if (score > worstScore) { worstScore = score; worst = lv; }
+      });
+      if (worst) { tipHead = 'Your blind spot: ' + STEP[worst].toLowerCase(); tip = TIP[worst]; }
+      else if (unmet) { tipHead = 'Not met yet: ' + STEP[unmet].toLowerCase(); tip = TIP[unmet] + (unmet === 'p' || unmet === 'c' || unmet === 'm' ? ' Harder levels call for it more often.' : ''); }
+      else { tipHead = 'Next step up'; tip = TIP.o; }
     }
     $('playStyle').textContent = style;
     const dl = $('playStats');
@@ -1605,11 +1814,12 @@ function sleepierEngine() {
     rows.forEach(function (r) {
       const dt = document.createElement('dt'), dd = document.createElement('dd');
       dt.textContent = r[0]; dd.textContent = r[1];
+      if (r[2]) { const sm = document.createElement('small'); sm.textContent = r[2]; dt.appendChild(sm); }
       dl.appendChild(dt); dl.appendChild(dd);
     });
     const tp = $('playTip');
     tp.hidden = !tip; tp.textContent = '';
-    if (tip) { const b = document.createElement('b'); b.textContent = 'A move to try'; tp.appendChild(b); tp.appendChild(document.createTextNode(tip)); }
+    if (tip) { const b = document.createElement('b'); b.textContent = tipHead; tp.appendChild(b); tp.appendChild(document.createTextNode(tip)); }
     $('optRecord').checked = settings.record;
     $('playName').value = settings.name;
     $('shareNote').textContent = played.length ? (played.length === 1 ? '1 game' : played.length + ' games') + ' in one file, to send however you like.' : 'Nothing recorded yet.';
@@ -1634,7 +1844,7 @@ function sleepierEngine() {
     archive();
     settings.name = $('playName').value.trim().slice(0, 24); saveSettings();
     const day = new Date().toISOString().slice(0, 10), name = 'sleepier-play-' + day + '.json';
-    const text = JSON.stringify({ app: 'sleepier', format: 1, device: device, name: settings.name, exported: new Date().toISOString(), games: played });
+    const text = JSON.stringify({ app: 'sleepier', format: 2, device: device, name: settings.name, exported: new Date().toISOString(), games: played });
     let file = null;
     try { file = new File([text], name, { type: 'application/json' }); } catch (e) { file = null; }
     if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
