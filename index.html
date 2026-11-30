@@ -24,7 +24,7 @@
   --wall: #3d2e80; --purple: #4a3590; --on-purple: #fbfaf6;
   --same: #e6dff6; --sel: #cfc2ef;
   --green: #2f8f5b; --green-soft: #dcefe2; --on-green: #fbfaf6;
-  --warm: #c2410c; --warm-soft: #fbe6da; --flash: #f4a587; --note-sel: #1c6a41;
+  --warm: #c2410c; --warm-soft: #fbe6da; --flash: #f4a587; --note-sel: #1c6a41; --note-soft: #fbf0b8;
   --track-off: #d6d1c6; --track-on: #4a3590; --knob: #fffefb;
   --scrim: rgba(41, 29, 95, 0.3); --shadow: rgba(41, 29, 95, 0.18);
   /* --face and --face-k (a size correction per typeface) follow the Typeface choice. */
@@ -39,7 +39,7 @@
     --wall: #b6a8ea; --purple: #c3b5f0; --on-purple: #1f1b33;
     --same: #3a345d; --sel: #564b96;
     --green: #74c895; --green-soft: #2b4737; --on-green: #17231c;
-    --warm: #ff9c6b; --warm-soft: #4d2e21; --flash: #9a4424; --note-sel: #b4ecc9;
+    --warm: #ff9c6b; --warm-soft: #4d2e21; --flash: #9a4424; --note-sel: #b4ecc9; --note-soft: #4f4720;
     --track-off: #4d4769; --track-on: #8f7fd6; --knob: #efeaf8;
     --scrim: rgba(10, 8, 20, 0.5); --shadow: rgba(0, 0, 0, 0.4);
     color-scheme: dark;
@@ -50,7 +50,7 @@
   --wall: #b6a8ea; --purple: #c3b5f0; --on-purple: #1f1b33;
   --same: #3a345d; --sel: #564b96;
   --green: #74c895; --green-soft: #2b4737; --on-green: #17231c;
-  --warm: #ff9c6b; --warm-soft: #4d2e21; --flash: #9a4424; --note-sel: #b4ecc9;
+  --warm: #ff9c6b; --warm-soft: #4d2e21; --flash: #9a4424; --note-sel: #b4ecc9; --note-soft: #4f4720;
   --track-off: #4d4769; --track-on: #8f7fd6; --knob: #efeaf8;
   --scrim: rgba(10, 8, 20, 0.5); --shadow: rgba(0, 0, 0, 0.4);
   color-scheme: dark;
@@ -126,7 +126,7 @@ svg.line { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: ro
 .cell.sel { background: var(--sel); }
 .cell.wrong, .cell.wrong.sel { background: var(--warm-soft); }
 /* Chosen for pencil marks: the whole square turns green, grid lines included. */
-.cell.picked { background: var(--green-soft); border-color: var(--green-soft); }
+.cell.picked { background: var(--note-soft); border-color: var(--note-soft); }
 .cell:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--purple); }
 .tag {
   position: absolute; top: 5%; left: 8%;
@@ -134,14 +134,11 @@ svg.line { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: ro
   font-size: var(--tag);
   color: var(--purple); pointer-events: none;
 }
-.tag.ok { color: var(--muted); font-weight: 400; }
-.tag.bad { color: var(--warm); }
 .val {
   position: absolute; inset: calc(var(--tag) * 0.9) 0 0 0; display: grid; place-items: center;
   font-size: calc(var(--cell) * 0.54 * var(--face-k)); line-height: 1; font-variant-numeric: lining-nums; pointer-events: none;
 }
 .cell.hinted .val { color: var(--purple); }
-.cell.dup .val { color: var(--warm); }
 .cell.wrong .val { color: var(--warm); text-decoration: line-through; text-decoration-thickness: 0.06em; }
 .notes {
   position: absolute; inset: calc(var(--tag) * 1.15 + 3%) 5% 3% 5%;
@@ -164,18 +161,18 @@ svg.line { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: ro
 .board.solved .cell { animation: wave 0.9s ease both; animation-delay: calc((var(--r) + var(--c)) * 45ms); }
 
 .status { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); margin: 0; white-space: nowrap; font-family: var(--face); font-style: italic; font-size: 1.15rem; color: var(--purple); }
+/* Short messages lie over the top bar, never over the board. */
 .toast {
-  position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 3; margin: 0;
+  position: fixed; top: calc(env(safe-area-inset-top, 0px) + 5px); left: 50%; transform: translateX(-50%); z-index: 6; margin: 0;
   padding: 8px 14px; border-radius: 999px; background: var(--ink); color: var(--paper);
-  font-size: 0.9rem; line-height: 1.35; width: max-content; max-width: min(94%, 440px);
+  font-size: 0.9rem; line-height: 1.3; width: max-content; max-width: min(94vw, 440px); text-align: center;
 }
-.toast.long { border-radius: 14px; padding: 10px 14px; }
 /* The cells a hint is talking about. */
 .cell.lit { background: var(--same); }
 .cell.lit.sel, .cell.sel { background: var(--sel); }
 
 /* ---- digits and tools: nothing boxed ---- */
-.pad { flex: none; width: 100%; max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; gap: 2px; }
+.pad { position: relative; flex: none; width: 100%; max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; gap: 2px; }
 .digits { display: grid; grid-template-columns: repeat(var(--cols, 6), 1fr); }
 .key {
   height: clamp(52px, 9.5vh, 84px); padding: 0; border: 0; border-radius: 10px; background: none;
@@ -185,7 +182,7 @@ svg.line { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: ro
 .key:active { transform: scale(1.2); color: var(--purple); }
 .key.spent { opacity: 0.22; }
 .pad.marking .key { color: var(--green); }
-.tools { display: grid; grid-template-columns: repeat(4, 1fr); align-items: center; justify-items: center; min-height: 52px; }
+.tools { display: grid; grid-template-columns: repeat(5, auto); justify-content: space-between; align-items: center; justify-items: center; min-height: 52px; padding: 0 2px; }
 .tool { min-height: 44px; padding: 0 10px; border: 0; background: none; font-family: var(--face); font-size: 1.05rem; color: var(--muted); }
 .tool:active { color: var(--purple); }
 .tool:disabled { opacity: 0.35; cursor: default; }
@@ -195,6 +192,21 @@ svg.line { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: ro
 }
 .pencil svg { width: 21px; height: 21px; }
 .pencil[aria-pressed="true"] { background: var(--green); color: var(--on-green); }
+/* The eye checks the digits written so far; nothing is marked wrong until it is tapped. */
+.eye { width: 46px; height: 46px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: none; color: var(--muted); }
+.eye svg { width: 23px; height: 23px; }
+.eye:active { color: var(--purple); background: var(--same); }
+.eye:disabled { opacity: 0.35; cursor: default; }
+/* A hint takes the place of the digits and tools, so it never lies on the board. */
+.coach {
+  position: absolute; left: 0; right: 0; bottom: 0; min-height: 100%; z-index: 2;
+  display: flex; flex-direction: column; justify-content: space-between; gap: 4px;
+  padding: 12px 14px 2px; border-radius: 14px; background: var(--same); color: var(--ink);
+}
+.coach p { margin: 0; min-height: 0; overflow: auto; font-size: 0.97rem; line-height: 1.4; }
+.coach-acts { flex: none; display: flex; justify-content: flex-end; gap: 4px; }
+.coach-acts .tool { color: var(--purple); font-weight: 600; }
+.pad.coaching .digits, .pad.coaching .tools { visibility: hidden; }
 
 /* ---- home ---- */
 .app[data-view="home"] .bar, .app[data-view="home"] .play, .app:not([data-view="home"]) .home { display: none; }
@@ -225,7 +237,8 @@ svg.line { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: ro
   .pad { gap: 4px; }
   .key { height: clamp(34px, 11.5vh, 46px); font-size: calc(1.55rem * var(--face-k)); }
   .tools { min-height: 42px; }
-  .pencil { width: 40px; height: 40px; }
+  .tool { padding: 0 5px; font-size: 0.98rem; }
+  .pencil, .eye { width: 40px; height: 40px; }
 }
 
 /* ---- sheets ---- */
@@ -352,7 +365,6 @@ details.how p { max-width: 62ch; margin-bottom: 10px; font-family: var(--face); 
         </div>
         <p class="status" id="status" hidden>Setting the board&hellip;</p>
       </div>
-      <p class="toast" id="toast" role="status" aria-live="polite" hidden></p>
     </div>
 
     <div class="pad" id="pad">
@@ -364,9 +376,20 @@ details.how p { max-width: 62ch; margin-bottom: 10px; font-family: var(--face); 
         <button class="tool" id="eraseBtn" type="button">erase</button>
         <button class="tool" id="undoBtn" type="button">undo</button>
         <button class="tool" id="hintBtn" type="button">hint</button>
+        <button class="eye" id="checkBtn" type="button" aria-label="Check my digits">
+          <svg class="line" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/></svg>
+        </button>
+      </div>
+      <div class="coach" id="coachBox" hidden>
+        <p id="coachText"></p>
+        <div class="coach-acts">
+          <button class="tool" id="coachShow" type="button">show the digit</button>
+          <button class="tool" id="coachOk" type="button">ok</button>
+        </div>
       </div>
     </div>
   </main>
+  <p class="toast" id="toast" role="status" aria-live="polite" hidden></p>
 </div>
 
 <dialog class="sheet" id="newDlg" aria-labelledby="newTitle">
@@ -405,13 +428,11 @@ details.how p { max-width: 62ch; margin-bottom: 10px; font-family: var(--face); 
   <div class="sheet-body">
     <h2 id="menuTitle">Sleepier</h2>
     <div class="rows">
-      <button class="rowbtn" id="checkBtn" type="button"><span>Check for mistakes<small>Marks every digit that is not in the solution.</small></span></button>
       <button class="rowbtn" id="restartBtn" type="button"><span id="restartText">Restart this puzzle</span></button>
       <button class="rowbtn" id="newBtn" type="button"><span>New puzzle&hellip;</span></button>
       <button class="rowbtn" id="goHomeBtn" type="button"><span>Home screen<small>This puzzle is kept for you to continue.</small></span></button>
       <button class="rowbtn" id="playBtn" type="button"><span>Your play<small>How you solve, a move to try, and sharing your play data.</small></span></button>
       <button class="rowbtn" id="faceBtn" type="button"><span>Typeface<small id="faceName">Avenir Next</small></span></button>
-      <label class="opt" for="optFlags"><span><b>Flag slips as I go</b><small>Repeated digits and cages that miss their target turn orange.</small></span><input class="switch" type="checkbox" id="optFlags"></label>
       <label class="opt" for="optTidy"><span><b>Tidy pencil marks</b><small>Placing a digit rubs it out of the pencil marks in its row and column.</small></span><input class="switch" type="checkbox" id="optTidy"></label>
       <label class="opt" for="optClock"><span><b>Show timer</b></span><input class="switch" type="checkbox" id="optClock"></label>
     </div>
@@ -431,7 +452,8 @@ details.how p { max-width: 62ch; margin-bottom: 10px; font-family: var(--face); 
       <p>The green pencil is for possibilities. Tap it, tap one or more empty cells, then tap digits: each digit is pencilled into every cell you chose. Tap the pencil again to go back to writing answers. Tapping an empty cell twice quickly does the same as the pencil, starting with that cell.</p>
       <p>A digit already written in a cell's row or column cannot be pencilled there: the digit in the way flashes red instead.</p>
       <p>Tap a cell that holds a number to light up every other cell with the same number.</p>
-      <p>A hint does not hand over a digit straight away. It finds the easiest step on the board, lights the cells involved and says what to look for. Tap hint again and it writes the digit. If a digit on the board is wrong, the hint marks that first.</p>
+      <p>Nothing is marked right or wrong as you go. Tap the eye to check: every digit that is not in the solution is struck through.</p>
+      <p>A hint does not hand over a digit straight away. It finds the easiest step on the board, lights the cells involved and says what to look for, in place of the digits so the board stays clear. Tap show the digit and it writes it in. A hint needs the digits so far to be right, so it may ask you to check first.</p>
     </details>
     <div class="actions"><button class="btn" type="button" data-close>Done</button></div>
   </div>
@@ -1297,7 +1319,7 @@ function sleepierEngine() {
     { id: 'marker', name: 'Marker Felt', stack: '"Marker Felt", "Comic Sans MS", cursive' }
   ];
   const DEFAULT_FACE = 'avenir';
-  const settings = Object.assign({ theme: 'auto', flags: true, tidy: true, clock: true, n: 6, diff: 'medium', face: DEFAULT_FACE, facePicked: false, tips: 0, record: true, name: '' }, store.get('sleepier.settings', {}));
+  const settings = Object.assign({ theme: 'auto', tidy: true, clock: true, n: 6, diff: 'medium', face: DEFAULT_FACE, facePicked: false, tips: 0, record: true, name: '' }, store.get('sleepier.settings', {}));
   const bests = store.get('sleepier.bests', {}) || {};
   /* Stored settings are only ever trusted after being pinned to known values. */
   if (['auto', 'light', 'dark'].indexOf(settings.theme) < 0) settings.theme = 'auto';
@@ -1354,13 +1376,23 @@ function sleepierEngine() {
   function stale() { return !!game && !game.done && Date.now() - game.seen >= KEEP_MS; }
   function ready() { return !!game && !game.done && !busy; }
   function inProgress() { return !!game && !game.done && (game.values.some(Boolean) || game.notes.some(Boolean)); }
-  function toast(msg, ms) {
+  function toast(msg) {
     const t = $('toast');
     t.textContent = msg; t.hidden = false;
-    t.classList.toggle('long', !!ms);
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { t.hidden = true; }, ms || 2200);
+    toastTimer = setTimeout(function () { t.hidden = true; }, 2400);
   }
+  /* A hint's words go where the digits are, sized so they stop short of the board. */
+  function showCoach(text) {
+    const box = $('coachBox'), pad = $('pad');
+    $('coachText').textContent = text;
+    box.hidden = false; pad.classList.add('coaching');
+    const pr = pad.getBoundingClientRect(), br = board.getBoundingClientRect();
+    const beside = pr.left >= br.right - 1 || pr.right <= br.left + 1;
+    const top = beside ? document.querySelector('.play').getBoundingClientRect().top : br.bottom + 6;
+    box.style.maxHeight = Math.max(pr.height, pr.bottom - top) + 'px';
+  }
+  function hideCoach() { $('coachBox').hidden = true; $('pad').classList.remove('coaching'); }
   $('toast').addEventListener('click', function () { $('toast').hidden = true; });
   function applyTheme() {
     if (settings.theme === 'light' || settings.theme === 'dark') root.setAttribute('data-theme', settings.theme);
@@ -1441,27 +1473,12 @@ function sleepierEngine() {
     paint(); drawClock();
   }
 
-  /* Rule checks only (no peeking at the solution): repeats in a line, full cages vs target. */
-  function analyse() {
-    const n = game.n, v = game.values, dup = new Set(), bad = new Set(), ok = new Set();
-    for (let a = 0; a < n; a++) for (let x = 0; x < n; x++) for (let y = x + 1; y < n; y++) {
-      if (v[a * n + x] && v[a * n + x] === v[a * n + y]) { dup.add(a * n + x); dup.add(a * n + y); }
-      if (v[x * n + a] && v[x * n + a] === v[y * n + a]) { dup.add(x * n + a); dup.add(y * n + a); }
-    }
-    game.cages.forEach(function (cg, k) {
-      const vals = cg.cells.map(function (i) { return v[i]; });
-      if (vals.indexOf(0) >= 0) return;
-      (E.satisfied(cg, vals) ? ok : bad).add(k);
-    });
-    return { dup: dup, bad: bad, ok: ok };
-  }
-
   function paint() {
     if (!game) return;
     const n = game.n, N = n * n, v = game.values;
-    const a = settings.flags ? analyse() : null;
     const sv = !marking && sel >= 0 ? v[sel] : 0;   /* the number to light up everywhere */
     if (coach && coach.key !== v.join('')) coach = null;
+    if (!coach) hideCoach();
     const counts = new Array(n + 1).fill(0);
     for (let i = 0; i < N; i++) {
       const el = cellEls[i], r = (i / n) | 0, c = i % n, cg = game.cages[cageOf[i]];
@@ -1470,7 +1487,6 @@ function sleepierEngine() {
       el.classList.toggle('same', sv > 0 && i !== sel && v[i] === sv);
       el.classList.toggle('picked', marking && group.has(i));
       el.classList.toggle('lit', !!coach && !marking && coach.cells.indexOf(i) >= 0);
-      el.classList.toggle('dup', !!a && a.dup.has(i));
       el.classList.toggle('wrong', wrong.has(i));
       el.classList.toggle('hinted', game.hinted.indexOf(i) >= 0);
       valEls[i].textContent = v[i] || '';
@@ -1487,15 +1503,12 @@ function sleepierEngine() {
       }
       el.setAttribute('aria-label', 'Row ' + (r + 1) + ', column ' + (c + 1) + ', cage ' + cg.target + WORD[cg.op] + ', ' + (v[i] || 'empty'));
     }
-    for (let k = 0; k < tagEls.length; k++) {
-      tagEls[k].classList.toggle('bad', !!a && a.bad.has(k));
-      tagEls[k].classList.toggle('ok', !!a && a.ok.has(k));
-    }
     for (let d = 1; d <= n; d++) keyEls[d].classList.toggle('spent', counts[d] >= n);
     $('markBtn').setAttribute('aria-pressed', String(marking));
     $('pad').classList.toggle('marking', marking);
     $('undoBtn').disabled = !undo.length || game.done;
     $('hintBtn').disabled = marking || game.done;
+    $('checkBtn').disabled = game.done;
   }
 
   /* ---- the record of play ----
@@ -1696,8 +1709,8 @@ function sleepierEngine() {
     sel = i; coach = null;
     after();
   }
-  /* A hint first shows any wrong digits; then explains the easiest step on the board and
-     where it is; then, asked again on the same board, writes that digit in. */
+  /* A hint explains the easiest step on the board and where it is, in a card over the
+     digits; the card's own button writes that digit in. */
   function hint() {
     lastTap.i = -1;
     if (!ready() || marking) return;
@@ -1705,13 +1718,13 @@ function sleepierEngine() {
     for (let j = 0; j < v.length; j++) { if (v[j] && v[j] !== s[j]) bad.push(j); if (v[j] !== s[j]) open.push(j); }
     if (!open.length) return;
     if (bad.length) {
-      wrong = new Set(bad); game.hints++;
+      /* A step can only be worked out from a correct board, and nothing is marked wrong
+         unless the eye is tapped. */
       logEv(['h', -1, '?', 0]);
-      paint(); save();
-      toast(bad.length === 1 ? 'One digit is wrong. Fix it first.' : bad.length + ' digits are wrong. Fix them first.');
+      toast('Tap the eye to check your digits first');
       return;
     }
-    if (coach && coach.key === v.join('')) { reveal(coach.i, coach.level); return; }
+    if (coach && coach.key === v.join('')) { showCoach(coach.text); return; }   /* same board: the same words again */
     const st = study(-1);
     game.hints++;
     if (!st || st.level === 'o') {
@@ -1725,11 +1738,12 @@ function sleepierEngine() {
     const say = explain(st.level, mv);
     logEv(['h', mv.i, st.level, 0]);
     sel = mv.i;
-    coach = { i: mv.i, level: st.level, key: v.join(''), cells: say.cells };
+    coach = { i: mv.i, level: st.level, key: v.join(''), cells: say.cells, text: say.text };
     paint(); save();
-    toast(say.text + ' Tap hint again for the digit.', 12000);
+    showCoach(say.text);
   }
   function check() {
+    lastTap.i = -1;
     if (!ready()) return;
     wrong = new Set();
     game.values.forEach(function (x, i) { if (x && x !== game.solution[i]) wrong.add(i); });
@@ -1875,6 +1889,7 @@ function sleepierEngine() {
   cellsEl.addEventListener('click', function (e) {
     const el = e.target.closest('.cell');
     if (!el || !ready()) return;
+    hideCoach();   /* back to the digits; the lit cells stay until the board changes */
     const i = +el.dataset.i, now = performance.now();
     const twice = lastTap.i === i && now - lastTap.t < 320;
     lastTap = twice ? { i: -1, t: 0 } : { i: i, t: now };
@@ -1901,6 +1916,9 @@ function sleepierEngine() {
   $('eraseBtn').addEventListener('click', erase);
   $('undoBtn').addEventListener('click', undoMove);
   $('hintBtn').addEventListener('click', hint);
+  $('checkBtn').addEventListener('click', check);
+  $('coachOk').addEventListener('click', hideCoach);
+  $('coachShow').addEventListener('click', function () { if (coach && ready()) reveal(coach.i, coach.level); else hideCoach(); });
 
   function picked(name) { const el = document.querySelector('input[name="' + name + '"]:checked'); return el ? el.value : ''; }
   function pick(name, value) { const el = document.querySelector('input[name="' + name + '"][value="' + value + '"]'); if (el) el.checked = true; }
@@ -1958,16 +1976,15 @@ function sleepierEngine() {
 
   function disarm() { $('restartBtn').classList.remove('armed'); $('restartText').textContent = 'Restart this puzzle'; }
   function openMenu() {
-    $('optFlags').checked = settings.flags; $('optTidy').checked = settings.tidy; $('optClock').checked = settings.clock;
+    $('optTidy').checked = settings.tidy; $('optClock').checked = settings.clock;
     pick('theme', settings.theme);
     disarm();
     /* From the home screen the sheet is settings only. */
-    ['checkBtn', 'restartBtn', 'newBtn', 'goHomeBtn'].forEach(function (id) { $(id).hidden = atHome(); });
+    ['restartBtn', 'newBtn', 'goHomeBtn'].forEach(function (id) { $(id).hidden = atHome(); });
     openDlg($('menuDlg'));
   }
   $('menuBtn').addEventListener('click', openMenu);
   $('homeMenuBtn').addEventListener('click', openMenu);
-  $('checkBtn').addEventListener('click', function () { $('menuDlg').close(); check(); });
   $('restartBtn').addEventListener('click', function () {
     const b = $('restartBtn');
     if (!b.classList.contains('armed') && inProgress()) {
@@ -1979,7 +1996,6 @@ function sleepierEngine() {
     restart();
   });
   $('newBtn').addEventListener('click', function () { $('menuDlg').close(); openNew(); });
-  $('optFlags').addEventListener('change', function (e) { settings.flags = e.target.checked; saveSettings(); paint(); });
   $('optTidy').addEventListener('change', function (e) { settings.tidy = e.target.checked; saveSettings(); });
   $('optClock').addEventListener('change', function (e) { settings.clock = e.target.checked; saveSettings(); drawClock(); });
   Array.prototype.forEach.call(document.querySelectorAll('input[name="theme"]'), function (el) {
