@@ -37,6 +37,7 @@ digit by the easiest step that has anything to place, and reports the hardest st
 | `l` | The only cell a digit can go in along a row or column. |
 | `m` | A line total. |
 | `p` | A locked set of two or three cells. |
+| `r` | A digit that every filling of a cage puts in one line. |
 | `c` | A chain of the steps above. |
 | `o` | No step places a digit: a candidate has to be proved wrong by contradiction. |
 
