@@ -24,7 +24,7 @@
   --wall: #3d2e80; --purple: #4a3590; --on-purple: #fbfaf6;
   --same: #e6dff6; --sel: #cfc2ef;
   --green: #2f8f5b; --green-soft: #dcefe2; --on-green: #fbfaf6;
-  --warm: #c2410c; --warm-soft: #fbe6da; --flash: #f4a587; --note-sel: #1c6a41; --note-soft: #fbf0b8;
+  --warm: #c2410c; --warm-soft: #fbe6da; --flash: #f4a587; --pulse: #ef8f8f; --note-sel: #1c6a41; --note-soft: #fbf0b8;
   --track-off: #d6d1c6; --track-on: #4a3590; --knob: #fffefb;
   --scrim: rgba(41, 29, 95, 0.3); --shadow: rgba(41, 29, 95, 0.18);
   /* --face and --face-k (a size correction per typeface) follow the Typeface choice. */
@@ -39,7 +39,7 @@
     --wall: #b6a8ea; --purple: #c3b5f0; --on-purple: #1f1b33;
     --same: #3a345d; --sel: #564b96;
     --green: #74c895; --green-soft: #2b4737; --on-green: #17231c;
-    --warm: #ff9c6b; --warm-soft: #4d2e21; --flash: #9a4424; --note-sel: #b4ecc9; --note-soft: #4f4720;
+    --warm: #ff9c6b; --warm-soft: #4d2e21; --flash: #9a4424; --pulse: #a23a3a; --note-sel: #b4ecc9; --note-soft: #4f4720;
     --track-off: #4d4769; --track-on: #8f7fd6; --knob: #efeaf8;
     --scrim: rgba(10, 8, 20, 0.5); --shadow: rgba(0, 0, 0, 0.4);
     color-scheme: dark;
@@ -50,7 +50,7 @@
   --wall: #b6a8ea; --purple: #c3b5f0; --on-purple: #1f1b33;
   --same: #3a345d; --sel: #564b96;
   --green: #74c895; --green-soft: #2b4737; --on-green: #17231c;
-  --warm: #ff9c6b; --warm-soft: #4d2e21; --flash: #9a4424; --note-sel: #b4ecc9; --note-soft: #4f4720;
+  --warm: #ff9c6b; --warm-soft: #4d2e21; --flash: #9a4424; --pulse: #a23a3a; --note-sel: #b4ecc9; --note-soft: #4f4720;
   --track-off: #4d4769; --track-on: #8f7fd6; --knob: #efeaf8;
   --scrim: rgba(10, 8, 20, 0.5); --shadow: rgba(0, 0, 0, 0.4);
   color-scheme: dark;
@@ -151,8 +151,11 @@ svg.line { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: ro
 .notes i.hit { color: var(--purple); font-weight: 800; }
 /* A pencil mark that cannot go in: the digit already in that row or column flashes. */
 @keyframes flash { 18%, 62% { background: var(--flash); } 40% { background: var(--warm-soft); } }
-.cell.flash { animation: flash var(--flash-ms, 0.75s) ease both; }
+.cell.flash { animation: flash 0.75s ease both; }
 .cell.flash .val { color: var(--warm); }
+/* The eye: one red pulse on each wrong digit, then the cell is as it was. */
+@keyframes pulse { 40% { background: var(--pulse); } }
+.cell.pulse { animation: pulse 0.9s ease-in-out both; }
 .walls { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .walls path { fill: none; stroke: var(--wall); stroke-linecap: square; vector-effect: non-scaling-stroke; stroke-width: var(--wallw); }
 @keyframes wave { 0% { background: var(--paper); } 40% { background: var(--sel); } 100% { background: var(--paper); } }
@@ -190,7 +193,7 @@ svg.line { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: ro
 }
 .pencil svg { width: 21px; height: 21px; }
 .pencil[aria-pressed="true"] { background: var(--green); color: var(--on-green); }
-/* The eye flashes the digits that are wrong, for a moment; nothing stays marked. */
+/* The eye pulses the wrong digits red, once; nothing stays marked. */
 .eye { width: 46px; height: 46px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: none; color: var(--muted); }
 .eye svg { width: 23px; height: 23px; }
 .eye:active { color: var(--purple); background: var(--same); }
@@ -302,6 +305,7 @@ details.how p { max-width: 62ch; margin-bottom: 10px; font-family: var(--face); 
 @media (prefers-reduced-motion: reduce) {
   .board.solved .cell { animation: none; }
   .cell.flash { animation: none; background: var(--flash); }
+  .cell.pulse { animation: none; background: var(--pulse); }
   .board, .key, .pencil, .switch, .switch::after { transition: none; }
 }
 </style>
@@ -450,7 +454,7 @@ details.how p { max-width: 62ch; margin-bottom: 10px; font-family: var(--face); 
       <p>The green pencil is for possibilities. Tap it, tap one or more empty cells, then tap digits: each digit is pencilled into every cell you chose. Tap the pencil again to go back to writing answers. Tapping an empty cell twice quickly does the same as the pencil, starting with that cell.</p>
       <p>A digit already written in a cell's row or column cannot be pencilled there: the digit in the way flashes red instead.</p>
       <p>Tap a cell that holds a number to light up every other cell with the same number.</p>
-      <p>Nothing is marked right or wrong as you go. Tap the eye to check: every digit that is not in the solution flashes for a moment, and then the board is as it was.</p>
+      <p>Nothing is marked right or wrong as you go. Tap the eye to check: every digit that is not in the solution pulses red once, and then the board is as it was.</p>
       <p>A hint does not hand over a digit straight away. It finds the easiest step on the board, lights the cells involved and says what to look for, in place of the digits so the board stays clear. Tap show the digit and it writes it in. A hint needs the digits so far to be right, and says so, rudely, when they are not.</p>
     </details>
     <div class="actions"><button class="btn" type="button" data-close>Done</button></div>
@@ -1382,7 +1386,7 @@ function sleepierEngine() {
      have gone in (`groupDirty`), the next cell tapped starts a new group. */
   let marking = false, group = new Set(), groupDirty = false;
   let cageOf = [], cellEls = [], valEls = [], noteEls = [], tagEls = [], noteKey = [], keyEls = [];
-  let lastTick = performance.now(), ticks = 0, toastTimer = 0, flashTimer = 0, lastTap = { i: -1, t: 0 };
+  let lastTick = performance.now(), ticks = 0, toastTimer = 0, flashTimer = 0, pulseTimer = 0, lastTap = { i: -1, t: 0 };
   let fillCache = new Map();
   /* The hint on show: its cell, the cells it points at, and the board it was worked out for. */
   let coach = null;
@@ -1643,13 +1647,12 @@ function sleepierEngine() {
     for (let k = 0; k < n; k++) [r * n + k, k * n + c].forEach(function (j) { if (j !== i && game.values[j] === v) out.push(j); });
     return out;
   }
-  function flash(cells, ms) {
+  function flash(cells) {
     cellEls.forEach(function (el) { el.classList.remove('flash'); });
-    board.style.setProperty('--flash-ms', (ms || 750) + 'ms');
     void board.offsetWidth;   /* so a repeat tap restarts the animation */
     cells.forEach(function (i) { cellEls[i].classList.add('flash'); });
     clearTimeout(flashTimer);
-    flashTimer = setTimeout(function () { cellEls.forEach(function (el) { el.classList.remove('flash'); }); }, (ms || 750) + 50);
+    flashTimer = setTimeout(function () { cellEls.forEach(function (el) { el.classList.remove('flash'); }); }, 800);
   }
   /* A digit goes into every chosen cell, or comes out of them if they all have it already.
      It is refused in a cell whose row or column already holds it; that digit flashes. */
@@ -1797,8 +1800,13 @@ function sleepierEngine() {
     game.values.forEach(function (x, i) { if (x && x !== game.solution[i]) off.push(i); });
     logEv(['c', off.length]);
     hideCoach();
-    if (off.length) flash(off, 1300);
-    toast(off.length ? (off.length === 1 ? '1 digit to rethink' : off.length + ' digits to rethink') : 'No mistakes so far');
+    if (!off.length) { toast('No mistakes so far'); return; }
+    /* One red pulse and nothing else: no count, no mark left behind. */
+    cellEls.forEach(function (el) { el.classList.remove('pulse'); });
+    void board.offsetWidth;   /* so a repeat tap restarts the pulse */
+    off.forEach(function (i) { cellEls[i].classList.add('pulse'); });
+    clearTimeout(pulseTimer);
+    pulseTimer = setTimeout(function () { cellEls.forEach(function (el) { el.classList.remove('pulse'); }); }, 950);
   }
   function restart() {
     if (!game || busy) return;
