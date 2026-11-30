@@ -94,7 +94,7 @@ let failures = 0;
 for (const diff of ['easiest', 'easy', 'medium', 'hard']) {
   for (let n = 3; n <= 9; n++) {
     let ms = 0, maxMs = 0, score = 0, singles = 0, cagesTot = 0, tries = 0, big = 0, maxTarget = 0;
-    const levels = [0, 0, 0, 0, 0];
+    const levels = {};
     const ops = { '': 0, '+': 0, '-': 0, '*': 0, '/': 0 };
     const ladder = {};
     for (let k = 0; k < runs; k++) {
@@ -130,6 +130,7 @@ for (const diff of ['easiest', 'easy', 'medium', 'hard']) {
         const cand = E.candidates(n, p.cages, vals, new Map());
         for (let i = 0; i < n * n; i++) if (!vals[i] && !(cand[i] & (1 << p.solution[i]))) { failures++; console.log('CANDIDATES DROP THE SOLUTION', diff, n, k, i); }
       }
+      let ladderHardest = -1, ladderStuck = false;
       // 2c. the ladder is sound: solving by its steps alone, every digit any step offers is the solution's
       {
         const vals = new Array(n * n).fill(0), cache = new Map();
@@ -141,6 +142,7 @@ for (const diff of ['easiest', 'easy', 'medium', 'hard']) {
             if (E.stepFor(st, mv.i, mv.v) === 'o') { failures++; console.log('STEPFOR MISSES', diff, n, k, lv); }
           }
           ladder[st.level] = (ladder[st.level] || 0) + 1;
+          if (st.level === 'o') ladderStuck = true; else ladderHardest = Math.max(ladderHardest, E.LADDER.indexOf(st.level));
           let i = st.level === 'o' ? vals.indexOf(0) : st.moves[st.level][0].i;
           vals[i] = p.solution[i]; left--;
         }
@@ -152,18 +154,24 @@ for (const diff of ['easiest', 'easy', 'medium', 'hard']) {
       // 4. the rating only ever takes sound steps: where it finishes, its grid is the
       //    solution; where it stops, every open cell still allows its true digit
       const r = E.rate(n, p.cages, new Map(), 0);
-      levels[r.level]++;
-      if (r.broken || !(r.level >= 0 && r.level <= 4)) { failures++; console.log('RATING BROKE', diff, n, k, r.level); }
-      else if (r.level < 4) {
+      const shown = r.search ? 'search' : r.level;
+      levels[shown] = (levels[shown] || 0) + 1;
+      if (r.broken || (r.level !== 'o' && E.LADDER.indexOf(r.level) < 0)) { failures++; console.log('RATING BROKE', diff, n, k, r.level); }
+      else if (!r.search) {
         if (r.grid.join() !== p.solution.join()) { failures++; console.log('RATING REACHED A WRONG GRID', diff, n, k); }
         if (r.score !== p.score || r.level !== p.level) { failures++; console.log('RATING NOT REPEATABLE', diff, n, k, r.score, p.score); }
       } else {
         for (let i = 0; i < n * n; i++) if (!(r.open[i] & (1 << p.solution[i]))) { failures++; console.log('RATING DROPPED THE SOLUTION', diff, n, k, i); break; }
-        if (p.level !== 4) { failures++; console.log('RATING NOT REPEATABLE', diff, n, k, r.level, p.level); }
+        if (!p.search) { failures++; console.log('RATING NOT REPEATABLE', diff, n, k, r.level, p.level); }
       }
       if (!(p.score > 0) || !isFinite(p.score)) { failures++; console.log('BAD SCORE', diff, n, k, p.score); }
+      // 4b. the rating and the hints speak the same language: solving by the ladder alone
+      //     (2c) runs dry exactly when the rating says 'o', and otherwise the hardest step
+      //     it used is the rating's level
+      if (ladderStuck !== (r.level === 'o')) { failures++; console.log('RATING AND LADDER DISAGREE ON TRIAL AND ERROR', diff, n, k, r.level); }
+      else if (!ladderStuck && E.LADDER[ladderHardest] !== r.level) { failures++; console.log('RATING AND LADDER DISAGREE ON THE HARDEST STEP', diff, n, k, r.level, E.LADDER[ladderHardest]); }
     }
-    console.log(`${diff.padEnd(7)} ${n}x${n}  avg ${(ms / runs).toFixed(0).padStart(5)}ms  max ${String(maxMs).padStart(5)}ms  tries ${(tries / runs).toFixed(1).padStart(5)}  score ${(score / runs).toFixed(1).padStart(6)}  levels ${levels.join('/')}  cages ${(cagesTot / runs).toFixed(1).padStart(5)}  singles ${(singles / runs).toFixed(1)}  biggest ${big}  maxTarget ${maxTarget}  ops ${JSON.stringify(ops)}  ladder ${JSON.stringify(ladder)}`);
+    console.log(`${diff.padEnd(7)} ${n}x${n}  avg ${(ms / runs).toFixed(0).padStart(5)}ms  max ${String(maxMs).padStart(5)}ms  tries ${(tries / runs).toFixed(1).padStart(5)}  score ${(score / runs).toFixed(1).padStart(6)}  levels ${JSON.stringify(levels)}  cages ${(cagesTot / runs).toFixed(1).padStart(5)}  singles ${(singles / runs).toFixed(1)}  biggest ${big}  maxTarget ${maxTarget}  ops ${JSON.stringify(ops)}  ladder ${JSON.stringify(ladder)}`);
   }
 }
 console.log(failures ? `FAILURES: ${failures}` : 'ALL CHECKS PASSED');

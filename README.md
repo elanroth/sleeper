@@ -25,22 +25,30 @@ from 3x3 to 9x9. Difficulty changes the cage sizes, the mix of signs, the number
 single-cell givens, and which of several valid candidates is kept: the lowest-rated for
 the two easy levels, the middle one for medium, the highest-rated for hard.
 
-The rating (`rate` in the engine) solves the puzzle the way a careful person would, one
-digit at a time, always by the simplest kind of step that works:
+The rating (`rate` in the engine) is measured on the same ladder of solving steps that the
+hints and the Your play sheet use (`steps`). It solves the puzzle one digit at a time, each
+digit by the easiest step that has anything to place, and reports the hardest step needed:
 
 | Level | The hardest step the puzzle needs |
 | --- | --- |
-| 0 | A cell whose cage and crossing lines leave one digit. |
-| 1 | A digit with one possible cell left in its row or column. |
-| 2 | Pencil-mark logic: a digit a cage must place in one line, or two cells sharing a pair. |
-| 3 | A proof by contradiction: assume a candidate and follow it to a dead end. |
-| 4 | The steps above do not finish it within the effort the rating allows; what is left is search. Hard avoids these when it can. |
+| `g` | A one-cell cage holds its target. |
+| `e` | The last empty cell of a row or column. |
+| `s` | The only digit a cell can take. |
+| `l` | The only cell a digit can go in along a row or column. |
+| `m` | A line total. |
+| `p` | A locked set of two or three cells. |
+| `c` | A chain of the steps above. |
+| `o` | No step places a digit: a candidate has to be proved wrong by contradiction. |
 
-The score adds up the steps. A placement costs less the more placements were open at that
-moment, each round of pencil-mark logic and each proof costs a fixed amount, a proof also
-costs its length, and the cages add the arithmetic their clues ask for. The weights are
-estimates: nothing here has been fitted to anyone's solving times yet. Each game in the
-play record carries its level and score, so the record can be used to do that.
+A puzzle that even proofs do not finish within the rating's effort cap is marked `search`;
+Hard avoids those when it can.
+
+The score adds up the work. A digit costs its step's weight divided by how many cells that
+step could fill at that moment, each proof costs a fixed amount plus its length, and the
+cages add the arithmetic their clues ask for. The weights are estimates: nothing here has
+been fitted to anyone's solving times yet. Each game in the play record carries its level,
+score and number of proofs, in the same letters as the steps logged for each move, so the
+record can be used to do that.
 
 ## Running it
 
