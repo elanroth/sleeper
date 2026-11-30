@@ -725,21 +725,24 @@ function sleepierEngine() {
           it, with the digits already written, account for all of it but one cell
        p  locked set: two or three cells of a line that share two or three digits take
           those digits from the rest of the line, which leaves a digit placeable
-       c  chain: cages, single digits and locked sets narrowed against each other until
-          nothing more changes
+       r  required digit: every way to fill a cage puts the same digit in the cells it has
+          in one line, so the rest of that line loses the digit, which leaves a digit
+          placeable
+       c  chain: cages, single digits, locked sets and required digits narrowed against
+          each other until nothing more changes
      `level` is the easiest step with anything to place, or 'o' when none has (trial and
      error is needed). Every listed digit is forced, so it agrees with the solution.
      `opts.cand` supplies the candidate table instead of working it out from the cages, and
      `opts.first` stops at the first step that has something, leaving the harder ones
      empty; `rate` uses both. `chain` is the table as the chain step leaves it. */
-  const LADDER = ['g', 'e', 's', 'l', 'm', 'p', 'c'];
+  const LADDER = ['g', 'e', 's', 'l', 'm', 'p', 'r', 'c'];
   function steps(n, cages, values, cache, opts) {
     const N = n * n, full = ((1 << (n + 1)) - 1) & ~1;
     const cand = opts && opts.cand ? opts.cand : candidates(n, cages, values, cache);
     const first = !!(opts && opts.first);
     const cageOf = new Int16Array(N);
     for (let k = 0; k < cages.length; k++) for (const i of cages[k].cells) cageOf[i] = k;
-    const moves = { g: [], e: [], s: [], l: [], m: [], p: [], c: [] }, seen = new Set();
+    const moves = { g: [], e: [], s: [], l: [], m: [], p: [], r: [], c: [] }, seen = new Set();
     const one = function (m) { return m && !(m & (m - 1)); };
     const digit = function (m) { let v = 0; while (m > 1) { m >>= 1; v++; } return v; };
     const count = function (m) { let c = 0; while (m) { m &= m - 1; c++; } return c; };
@@ -818,15 +821,64 @@ function sleepierEngine() {
       }
     });
     if (first && seen.size) return result(null);
+    /* Required digits. `spans` holds, per cage, each line with two or more of its cells;
+       `forced` finds the digits every fitting filling puts inside such a span. */
+    const fillsOf = function (cg) {
+      const key = cg.op + cg.target + ':' + cg.cells.join(',');
+      let f = cache ? cache.get(key) : null;
+      if (!f) { f = cageFillings(n, cg); if (cache) cache.set(key, f); }
+      return f;
+    };
+    const spans = cages.map(function (cg) {
+      const out = [];
+      for (let pass = 0; pass < 2 && cg.cells.length > 1; pass++) {
+        const by = new Map();
+        cg.cells.forEach(function (i, j) { const a = pass ? i % n : (i / n) | 0; if (!by.has(a)) by.set(a, []); by.get(a).push(j); });
+        by.forEach(function (pos, a) {
+          if (pos.length > 1) out.push({ row: !pass, a: a, pos: pos, cells: pos.map(function (j) { return cg.cells[j]; }) });
+        });
+      }
+      return out;
+    });
+    const forced = function (k, table, each) {
+      const sp = spans[k];
+      if (!sp.length) return;
+      const cells = cages[k].cells, sz = cells.length, f = fillsOf(cages[k]), must = sp.map(function () { return full; });
+      let any = false;
+      for (let o = 0; o < f.length; o += sz) {
+        let fits = true;
+        for (let j = 0; j < sz; j++) {
+          const i = cells[j], v = f[o + j];
+          if (values[i] ? values[i] !== v : !(table[i] & (1 << v))) { fits = false; break; }
+        }
+        if (!fits) continue;
+        any = true;
+        for (let q = 0; q < sp.length; q++) { let here = 0; for (const j of sp[q].pos) here |= 1 << f[o + j]; must[q] &= here; }
+      }
+      if (any) for (let q = 0; q < sp.length; q++) { const ln = lines[sp[q].row ? sp[q].a : n + sp[q].a], m = must[q] & ln.need; if (m) each(sp[q], ln, m); }
+    };
+    for (let k = 0; k < cages.length; k++) forced(k, cand, function (span, ln, mask) {
+      for (let v = 1; v <= n; v++) {
+        const bit = 1 << v;
+        if (!(mask & bit)) continue;
+        const cd = cand.slice();
+        let cut = false;
+        for (const i of ln.empty) if (span.cells.indexOf(i) < 0 && (cd[i] & bit)) { cd[i] &= ~bit; cut = true; }
+        if (!cut) continue;
+        for (const mv of singles(cd)) {
+          if (seen.has(mv.i * 16 + mv.v)) continue;
+          add('r', { i: mv.i, v: mv.v, row: span.row, a: span.a, cage: k, digit: v, set: span.cells.filter(function (i) { return !values[i]; }) });
+        }
+      }
+    });
+    if (first && seen.size) return result(null);
     /* Chain: everything above, repeated on the narrowed table until it stops changing. */
     const cd = cand.slice();
     let changed = true, sound = true;
     for (let pass = 0; changed && sound && pass < 80; pass++) {
       changed = false;
       for (const cg of cages) {
-        const cells = cg.cells, sz = cells.length, key = cg.op + cg.target + ':' + cells.join(',');
-        let f = cache ? cache.get(key) : null;
-        if (!f) { f = cageFillings(n, cg); if (cache) cache.set(key, f); }
+        const cells = cg.cells, sz = cells.length, f = fillsOf(cg);
         const allow = new Array(sz).fill(0);
         for (let o = 0; o < f.length; o += sz) {
           let fits = true;
@@ -857,6 +909,9 @@ function sleepierEngine() {
           for (const i of ln.empty) if (set.indexOf(i) < 0 && (cd[i] & mask)) { cd[i] &= ~mask; changed = true; if (!cd[i]) sound = false; }
         });
       }
+      for (let k = 0; k < cages.length; k++) forced(k, cd, function (span, ln, mask) {
+        for (const i of ln.empty) if (span.cells.indexOf(i) < 0 && (cd[i] & mask)) { cd[i] &= ~mask; changed = true; if (!cd[i]) sound = false; }
+      });
     }
     if (sound) for (let i = 0; i < N; i++) if (!values[i] && one(cd[i]) && !seen.has(i * 16 + digit(cd[i]))) add('c', { i: i, v: digit(cd[i]) });
 
@@ -882,7 +937,7 @@ function sleepierEngine() {
      fixed amount plus its length, and the cages add the arithmetic their clues ask for
      (log of their fillings). The weights are estimates, not fitted to anyone's times.
      `branches` is the search effort already measured by countSolutions, used when `search`. */
-  const RATE = { step: { g: 0.5, e: 0.5, s: 1, l: 3, m: 4, p: 5, c: 8 }, proof: 10, proofStep: 1, search: 100, searchStep: 2, load: 0.1, tries: 4000 };
+  const RATE = { step: { g: 0.5, e: 0.5, s: 1, l: 3, m: 4, p: 5, r: 6, c: 8 }, proof: 10, proofStep: 1, search: 100, searchStep: 2, load: 0.1, tries: 4000 };
   function rate(n, cages, cache, branches) {
     const N = n * n, K = cages.length, full = ((1 << (n + 1)) - 1) & ~1;
     const cageOf = new Int16Array(N), size = new Int8Array(K), fills = new Array(K), act = new Array(K), actN = new Int32Array(K);
@@ -1013,7 +1068,7 @@ function sleepierEngine() {
       return 0;
     }
 
-    const used = { g: 0, e: 0, s: 0, l: 0, m: 0, p: 0, c: 0 };
+    const used = { g: 0, e: 0, s: 0, l: 0, m: 0, p: 0, r: 0, c: 0 };
     let hardest = -1, left = N, work = 0, proofs = 0, proofLen = 0, broken = false, search = false;
     while (left) {
       if (!settle(dom, dirty, true)) { broken = true; break; }
@@ -1611,7 +1666,7 @@ function sleepierEngine() {
   }
   const STEP = {
     g: 'Single-cell cages', e: 'Last cell in a line', s: 'Only digit a cell can take', l: 'Only cell for a digit',
-    m: 'Line totals', p: 'Locked pairs and triples', c: 'Chains of eliminations', o: 'Trial and error'
+    m: 'Line totals', p: 'Locked pairs and triples', r: 'Digit a cage must put in a line', c: 'Chains of eliminations', o: 'Trial and error'
   };
   function lineName(mv) { return (mv.row ? 'row ' : 'column ') + (mv.a + 1); }
   function lineCells(mv) { const n = game.n, out = []; for (let b = 0; b < n; b++) out.push(mv.row ? mv.a * n + b : b * n + mv.a); return out; }
@@ -1625,6 +1680,10 @@ function sleepierEngine() {
     if (lv === 'l') return { text: 'Look along ' + lineName(mv) + ' for ' + mv.v + '. Every other empty cell there is ruled out by its cage or its crossing line, so it goes here.', cells: lineCells(mv) };
     if (lv === 'm') return { text: 'Add up ' + lineName(mv) + '. It must total ' + (n * (n + 1) / 2) + ', and the cages and digits inside it already account for ' + mv.known + '. This cell is the difference.', cells: lineCells(mv) };
     if (lv === 'p') return { text: 'In ' + lineName(mv) + ', the lit cells can only hold ' + maskDigits(mv.mask) + ' between them. Take those digits away from the rest of the ' + (mv.row ? 'row' : 'column') + ' and one digit is left here.', cells: mv.set };
+    if (lv === 'r') {
+      const fc = game.cages[mv.cage], line = mv.row ? 'row' : 'column';
+      return { text: 'Every way to fill the ' + fc.target + SYM[fc.op] + ' cage puts ' + mv.digit + ' in one of the lit cells of ' + lineName(mv) + '. So ' + mv.digit + ' cannot go anywhere else in that ' + line + ', which settles this cell.', cells: mv.set };
+    }
     return { text: 'This one takes a chain. Narrow each cage to the fillings its neighbours still allow, and keep going: this cell ends up with one digit.', cells: cg.cells };
   }
   function reveal(i, level) {
@@ -1945,6 +2004,7 @@ function sleepierEngine() {
     l: 'Pick a row and a digit it still needs, and ask where that digit can go. If every empty cell but one is ruled out by its cage or its column, it goes there, even if that cell still looks open.',
     m: 'Every row and column adds up to the same total (21 on a 6-wide board). When the + cages lying inside a line, and the digits already written, cover all but one cell, that cell is the total minus the rest.',
     p: 'When two cells in a line can only be the same two digits, say 2 and 5, nothing else in that line can be 2 or 5. Pencil the pair, then look at what the rest of the line has left. The same works for three cells sharing three digits.',
+    r: 'Look at one cage and a row or column that holds two or more of its cells. If every way of filling the cage puts the same digit, say 6, in those cells, then no other cell of that line can be 6, even before you know which of them takes it.',
     c: 'Hard boards need several narrowings in a row. Pencil every cage\u2019s possible digits, then let each line and cage trim its neighbours until a cell is down to one.',
     o: 'When nothing is forced, pick a cell with two candidates, try one in pencil, and follow it until it breaks or the board falls.'
   };
@@ -2013,7 +2073,7 @@ function sleepierEngine() {
         if (score > worstScore) { worstScore = score; worst = lv; }
       });
       if (worst) { tipHead = 'Your blind spot: ' + STEP[worst].toLowerCase(); tip = TIP[worst]; }
-      else if (unmet) { tipHead = 'Not met yet: ' + STEP[unmet].toLowerCase(); tip = TIP[unmet] + (unmet === 'p' || unmet === 'c' || unmet === 'm' ? ' Harder levels call for it more often.' : ''); }
+      else if (unmet) { tipHead = 'Not met yet: ' + STEP[unmet].toLowerCase(); tip = TIP[unmet] + (unmet === 'p' || unmet === 'r' || unmet === 'c' || unmet === 'm' ? ' Harder levels call for it more often.' : ''); }
       else { tipHead = 'Next step up'; tip = TIP.o; }
     }
     $('playStyle').textContent = style;
