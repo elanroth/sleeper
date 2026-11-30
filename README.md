@@ -16,6 +16,8 @@ Safari and choose Share, then Add to Home Screen: it then runs full screen and o
 | `tools/make_icons.py` | Redraws the PNG icons. No dependencies. |
 | `tools/make_artifact.py` | Builds `artifact.html`, a copy without the offline and install parts, for previewing a change as a Claude artifact before it is pushed. |
 | `test/engine.test.js` | Generates puzzles at every size and difficulty and rechecks each one with a second, independent solver. |
+| `tools/read_play.js` | Reads a play file exported from the app and shows which steps were open on the board while you played. |
+| `test/read_play.test.js` | Checks that reader against a game recorded through the app and against games played by the ladder. |
 
 ## Puzzles
 
@@ -60,6 +62,26 @@ python3 -m http.server 8765
 ```bash
 node test/engine.test.js
 ```
+
+```bash
+node test/read_play.test.js
+```
+
+## Reading a play file
+
+The app records every tap of each game, with the puzzle itself, on the device. In Your
+play, Share my play data hands over one JSON file. To read it:
+
+```bash
+node tools/read_play.js path/to/sleepier-play-2026-11-30.json
+```
+
+For each game it rebuilds the board tap by tap and asks the ladder what was one step away
+at every point. It reports the opening (what was there for the taking and what you left
+for later, which is not counted against you), then per kind of step how long it typically
+sat open and how many other digits you wrote first, the digits that waited longest, and
+the cells you tapped and left. Games recorded before taps were logged still work, without
+the tap lines.
 
 Pushing to `main` publishes the site through GitHub Pages. The page shares its origin
 with the rest of elanroth.github.io, so `sw.js` only touches caches named `sleepier-*`,
