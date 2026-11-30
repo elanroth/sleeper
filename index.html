@@ -1517,7 +1517,16 @@ function sleepierEngine() {
        n  cells, digit, 1 = added / 0 = removed               pencil marks
        b  digit                                               a pencil mark refused
        h  cell, level, 1 = digit shown / 0 = step explained   a hint
-       e  cell or cells   u   c  wrong count                  erase, undo, check
+       e  cell or cells                                       erase
+       u  cell, digit put back (-1 = pencil marks put back)   undo
+       c  wrong count                                         the eye
+     and every other tap, so the record shows where attention went, not only what was written:
+       s  cell[, 1 picked for pencil / 0 unpicked / 2 refused] a cell tapped
+       d  cell                                                the second tap of a double tap
+       m  1 = pencil mode on / 0 = off
+       k  digit                                               a digit key that did nothing
+     The puzzle itself (cages and solution) is kept with the log, so a reader can rebuild
+     the board at every tap and see what was open but left alone.
      `level` is the easiest step on the engine's ladder that could place anything on the
      board at that moment, and `step` the easiest that places this digit ('o' none, 'x'
      ruled out). Both are '?' when a wrong digit on the board makes the question moot.
@@ -1525,7 +1534,7 @@ function sleepierEngine() {
   function logEv(ev) {
     if (!settings.record || !game) return;
     if (!Array.isArray(game.log)) game.log = [];
-    if (game.log.length >= 3000) return;
+    if (game.log.length >= 6000) return;
     ev.unshift(Math.round(game.elapsed / 100));
     game.log.push(ev);
   }
@@ -1576,9 +1585,9 @@ function sleepierEngine() {
     lastTap.i = -1;   /* anything between two taps means they are not a double tap */
     if (!ready()) return;
     if (marking) { pencil(v); return; }
-    if (sel < 0) { toast('Tap a cell first'); return; }
+    if (sel < 0) { logEv(['k', v]); toast('Tap a cell first'); return; }
     const i = sel;
-    if (locked(i)) return;
+    if (locked(i)) { logEv(['k', v]); return; }
     const rec = { i: i, v: game.values[i], m: game.notes[i], others: [] };
     const nv = game.values[i] === v ? 0 : v;
     if (settings.record) {
@@ -1608,7 +1617,7 @@ function sleepierEngine() {
      It is refused in a cell whose row or column already holds it; that digit flashes. */
   function pencil(v) {
     const picked = chosen();
-    if (!picked.length) { toast('Tap the cells to pencil in first'); return; }
+    if (!picked.length) { logEv(['k', v]); toast('Tap the cells to pencil in first'); return; }
     const bit = 1 << v, cells = [], clash = new Set();
     picked.forEach(function (i) {
       const b = game.notes[i] & bit ? [] : blockers(i, v);   /* a mark already there can always come out */
@@ -1636,6 +1645,7 @@ function sleepierEngine() {
       if (group.size === 1) sel = group.values().next().value;
       group = new Set();
     }
+    logEv(['m', marking ? 1 : 0]);
     paint();
   }
   function erase() {
@@ -1662,13 +1672,13 @@ function sleepierEngine() {
   function undoMove() {
     lastTap.i = -1;
     if (!ready()) return;
-    if (undo.length) logEv(['u']);
     while (undo.length) {
       const rec = undo.pop();
-      if (rec.group) { rec.group.forEach(function (o) { game.notes[o[0]] = o[1]; }); break; }
+      if (rec.group) { rec.group.forEach(function (o) { game.notes[o[0]] = o[1]; }); logEv(['u', -1, 0]); break; }
       /* Undoing a hint hands the cell back; the hint still counts. */
       if (rec.hint) game.hinted = game.hinted.filter(function (x) { return x !== rec.i; });
       else if (locked(rec.i)) continue;
+      logEv(['u', rec.i, rec.v]);
       game.values[rec.i] = rec.v; game.notes[rec.i] = rec.m;
       rec.others.forEach(function (o) { game.notes[o[0]] = o[1]; });
       wrong.delete(rec.i);
@@ -1895,16 +1905,17 @@ function sleepierEngine() {
     lastTap = twice ? { i: -1, t: 0 } : { i: i, t: now };
     if (twice) {
       /* Two quick taps on a cell: into pencil mode with that cell, or back out onto it. */
-      if (marking) { marking = false; group = new Set(); sel = i; paint(); }
+      logEv(['d', i]);
+      if (marking) { marking = false; group = new Set(); sel = i; logEv(['m', 0]); paint(); }
       else if (!game.values[i] && !locked(i)) { sel = i; toggleMark(); }
       return;
     }
     if (marking) {
-      if (game.values[i] || locked(i)) { toast('Pencil marks go in empty cells'); return; }
+      if (game.values[i] || locked(i)) { logEv(['s', i, 2]); toast('Pencil marks go in empty cells'); return; }
       if (groupDirty) { group = new Set(); groupDirty = false; }   /* digits went in: this tap starts a new group */
-      if (group.has(i)) group.delete(i); else group.add(i);
+      if (group.has(i)) { group.delete(i); logEv(['s', i, 0]); } else { group.add(i); logEv(['s', i, 1]); }
     } else {
-      sel = i;
+      sel = i; logEv(['s', i]);
     }
     paint();
   });
@@ -2128,7 +2139,7 @@ function sleepierEngine() {
     archive();
     settings.name = $('playName').value.trim().slice(0, 24); saveSettings();
     const day = new Date().toISOString().slice(0, 10), name = 'sleepier-play-' + day + '.json';
-    const text = JSON.stringify({ app: 'sleepier', format: 2, device: device, name: settings.name, exported: new Date().toISOString(), games: played });
+    const text = JSON.stringify({ app: 'sleepier', format: 3, device: device, name: settings.name, exported: new Date().toISOString(), games: played });
     let file = null;
     try { file = new File([text], name, { type: 'application/json' }); } catch (e) { file = null; }
     if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
