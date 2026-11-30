@@ -124,7 +124,6 @@ svg.line { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: ro
 .cell.lr { border-bottom: 0; }
 .cell.same { background: var(--same); }
 .cell.sel { background: var(--sel); }
-.cell.wrong, .cell.wrong.sel { background: var(--warm-soft); }
 /* Chosen for pencil marks: the whole square turns green, grid lines included. */
 .cell.picked { background: var(--note-soft); border-color: var(--note-soft); }
 .cell:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--purple); }
@@ -139,7 +138,6 @@ svg.line { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: ro
   font-size: calc(var(--cell) * 0.54 * var(--face-k)); line-height: 1; font-variant-numeric: lining-nums; pointer-events: none;
 }
 .cell.hinted .val { color: var(--purple); }
-.cell.wrong .val { color: var(--warm); text-decoration: line-through; text-decoration-thickness: 0.06em; }
 .notes {
   position: absolute; inset: calc(var(--tag) * 1.15 + 3%) 5% 3% 5%;
   display: grid; grid-template-columns: repeat(var(--ncols), 1fr); align-content: space-around; justify-items: center;
@@ -153,7 +151,7 @@ svg.line { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: ro
 .notes i.hit { color: var(--purple); font-weight: 800; }
 /* A pencil mark that cannot go in: the digit already in that row or column flashes. */
 @keyframes flash { 18%, 62% { background: var(--flash); } 40% { background: var(--warm-soft); } }
-.cell.flash { animation: flash 0.75s ease both; }
+.cell.flash { animation: flash var(--flash-ms, 0.75s) ease both; }
 .cell.flash .val { color: var(--warm); }
 .walls { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .walls path { fill: none; stroke: var(--wall); stroke-linecap: square; vector-effect: non-scaling-stroke; stroke-width: var(--wallw); }
@@ -192,7 +190,7 @@ svg.line { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: ro
 }
 .pencil svg { width: 21px; height: 21px; }
 .pencil[aria-pressed="true"] { background: var(--green); color: var(--on-green); }
-/* The eye checks the digits written so far; nothing is marked wrong until it is tapped. */
+/* The eye flashes the digits that are wrong, for a moment; nothing stays marked. */
 .eye { width: 46px; height: 46px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: none; color: var(--muted); }
 .eye svg { width: 23px; height: 23px; }
 .eye:active { color: var(--purple); background: var(--same); }
@@ -452,8 +450,8 @@ details.how p { max-width: 62ch; margin-bottom: 10px; font-family: var(--face); 
       <p>The green pencil is for possibilities. Tap it, tap one or more empty cells, then tap digits: each digit is pencilled into every cell you chose. Tap the pencil again to go back to writing answers. Tapping an empty cell twice quickly does the same as the pencil, starting with that cell.</p>
       <p>A digit already written in a cell's row or column cannot be pencilled there: the digit in the way flashes red instead.</p>
       <p>Tap a cell that holds a number to light up every other cell with the same number.</p>
-      <p>Nothing is marked right or wrong as you go. Tap the eye to check: every digit that is not in the solution is struck through.</p>
-      <p>A hint does not hand over a digit straight away. It finds the easiest step on the board, lights the cells involved and says what to look for, in place of the digits so the board stays clear. Tap show the digit and it writes it in. A hint needs the digits so far to be right, so it may ask you to check first.</p>
+      <p>Nothing is marked right or wrong as you go. Tap the eye to check: every digit that is not in the solution flashes for a moment, and then the board is as it was.</p>
+      <p>A hint does not hand over a digit straight away. It finds the easiest step on the board, lights the cells involved and says what to look for, in place of the digits so the board stays clear. Tap show the digit and it writes it in. A hint needs the digits so far to be right, and says so, rudely, when they are not.</p>
     </details>
     <div class="actions"><button class="btn" type="button" data-close>Done</button></div>
   </div>
@@ -1339,7 +1337,7 @@ function sleepierEngine() {
   if (typeof device !== 'string' || !device) { device = newId(); store.set('sleepier.device', device); }
 
   const app = $('app'), stage = $('stage'), board = $('board'), cellsEl = $('cells'), digitsEl = $('digits');
-  let game = null, sel = -1, undo = [], wrong = new Set(), busy = false;
+  let game = null, sel = -1, undo = [], busy = false;
   /* Pencil mode: `group` is the set of cells chosen to take pencil marks. Once digits
      have gone in (`groupDirty`), the next cell tapped starts a new group. */
   let marking = false, group = new Set(), groupDirty = false;
@@ -1487,7 +1485,6 @@ function sleepierEngine() {
       el.classList.toggle('same', sv > 0 && i !== sel && v[i] === sv);
       el.classList.toggle('picked', marking && group.has(i));
       el.classList.toggle('lit', !!coach && !marking && coach.cells.indexOf(i) >= 0);
-      el.classList.toggle('wrong', wrong.has(i));
       el.classList.toggle('hinted', game.hinted.indexOf(i) >= 0);
       valEls[i].textContent = v[i] || '';
       const marks = v[i] ? 0 : game.notes[i], key = marks ? marks | (sv << 10) : 0;
@@ -1567,7 +1564,6 @@ function sleepierEngine() {
   /* ---- moves ---- */
   function setValue(i, nv, rec) {
     game.values[i] = nv;
-    wrong.delete(i);
     if (nv && settings.tidy) {
       const n = game.n, r = (i / n) | 0, c = i % n, bit = 1 << nv;
       for (let k = 0; k < n; k++) [r * n + k, k * n + c].forEach(function (j) {
@@ -1606,12 +1602,13 @@ function sleepierEngine() {
     for (let k = 0; k < n; k++) [r * n + k, k * n + c].forEach(function (j) { if (j !== i && game.values[j] === v) out.push(j); });
     return out;
   }
-  function flash(cells) {
-    cells.forEach(function (i) { cellEls[i].classList.remove('flash'); });
+  function flash(cells, ms) {
+    cellEls.forEach(function (el) { el.classList.remove('flash'); });
+    board.style.setProperty('--flash-ms', (ms || 750) + 'ms');
     void board.offsetWidth;   /* so a repeat tap restarts the animation */
     cells.forEach(function (i) { cellEls[i].classList.add('flash'); });
     clearTimeout(flashTimer);
-    flashTimer = setTimeout(function () { cellEls.forEach(function (el) { el.classList.remove('flash'); }); }, 800);
+    flashTimer = setTimeout(function () { cellEls.forEach(function (el) { el.classList.remove('flash'); }); }, (ms || 750) + 50);
   }
   /* A digit goes into every chosen cell, or comes out of them if they all have it already.
      It is refused in a cell whose row or column already holds it; that digit flashes. */
@@ -1666,7 +1663,7 @@ function sleepierEngine() {
     if (!game.values[i] && !game.notes[i]) return;
     logEv(['e', i]);
     undo.push({ i: i, v: game.values[i], m: game.notes[i], others: [] });
-    if (game.values[i]) { game.values[i] = 0; wrong.delete(i); } else game.notes[i] = 0;
+    if (game.values[i]) game.values[i] = 0; else game.notes[i] = 0;
     after();
   }
   function undoMove() {
@@ -1681,7 +1678,6 @@ function sleepierEngine() {
       logEv(['u', rec.i, rec.v]);
       game.values[rec.i] = rec.v; game.notes[rec.i] = rec.m;
       rec.others.forEach(function (o) { game.notes[o[0]] = o[1]; });
-      wrong.delete(rec.i);
       if (!marking) sel = rec.i;
       break;
     }
@@ -1731,7 +1727,7 @@ function sleepierEngine() {
       /* A step can only be worked out from a correct board, and nothing is marked wrong
          unless the eye is tapped. */
       logEv(['h', -1, '?', 0]);
-      toast('Tap the eye to check your digits first');
+      toast('Hint: You a fool and things are wrong here');
       return;
     }
     if (coach && coach.key === v.join('')) { showCoach(coach.text); return; }   /* same board: the same words again */
@@ -1755,11 +1751,13 @@ function sleepierEngine() {
   function check() {
     lastTap.i = -1;
     if (!ready()) return;
-    wrong = new Set();
-    game.values.forEach(function (x, i) { if (x && x !== game.solution[i]) wrong.add(i); });
-    logEv(['c', wrong.size]);
-    paint();
-    toast(wrong.size ? (wrong.size === 1 ? '1 digit to rethink' : wrong.size + ' digits to rethink') : 'No mistakes so far');
+    /* A glimpse, not a mark: the wrong digits flash and the board is left as it was. */
+    const off = [];
+    game.values.forEach(function (x, i) { if (x && x !== game.solution[i]) off.push(i); });
+    logEv(['c', off.length]);
+    hideCoach();
+    if (off.length) flash(off, 1300);
+    toast(off.length ? (off.length === 1 ? '1 digit to rethink' : off.length + ' digits to rethink') : 'No mistakes so far');
   }
   function restart() {
     if (!game || busy) return;
@@ -1768,7 +1766,7 @@ function sleepierEngine() {
     game.gid = newId(); game.at = new Date().toISOString(); game.log = [];
     game.values = new Array(N).fill(0); game.notes = new Array(N).fill(0);
     game.hinted = []; game.hints = 0; game.elapsed = 0; game.done = false;
-    sel = -1; undo = []; wrong = new Set(); marking = false; group = new Set();
+    sel = -1; undo = []; marking = false; group = new Set();
     board.classList.remove('solved');
     paint(); drawClock(); save();
   }
@@ -1789,7 +1787,9 @@ function sleepierEngine() {
     $('doneTitle').textContent = 'Solved in ' + fmt(game.elapsed);
     $('doneLine').textContent = label(game.n, game.diff) + (clean ? ', no hints.' : game.hints === 1 ? ', with 1 hint.' : ', with ' + game.hints + ' hints.');
     $('doneBest').textContent = bestLine;
-    setTimeout(function () { if (game && game.done && !document.querySelector('dialog[open]')) openDlg($('doneDlg')); }, reduced ? 200 : 1100);
+    toast('Nice job, you are not a complete idiot');
+    /* The sheet waits for the flash of praise to be read. */
+    setTimeout(function () { if (game && game.done && !document.querySelector('dialog[open]')) { $('toast').hidden = true; openDlg($('doneDlg')); } }, 2300);
   }
 
   /* ---- new puzzles ---- */
@@ -1844,7 +1844,7 @@ function sleepierEngine() {
         values: new Array(N).fill(0), notes: new Array(N).fill(0), hinted: [], hints: 0, elapsed: 0, done: false,
         gid: newId(), at: new Date().toISOString(), seen: Date.now(), log: []
       };
-      sel = -1; undo = []; wrong = new Set(); marking = false; group = new Set();
+      sel = -1; undo = []; marking = false; group = new Set();
       busy = false;
       stage.classList.remove('busy');
       $('status').hidden = true;
