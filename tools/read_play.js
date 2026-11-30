@@ -3,6 +3,10 @@
    what was open on the board while you played.
 
    Usage:  node tools/read_play.js path/to/sleepier-play-2026-11-30.json [--game 3]
+           node tools/read_play.js            the newest sleepier-play-*.json in ~/Downloads
+           node tools/read_play.js --cloud    the games sent from the app (Send my play record),
+                                              fetched with the firebase command you are signed in to
+           add --save file.json to keep a copy of what --cloud fetched
 
    Each recorded game carries its cages, its solution and a log of every tap. This script
    rebuilds the board tap by tap and, at each point, asks the engine's ladder of solving
@@ -230,15 +234,67 @@ function report(E, data, onlyGame) {
   return { text: lines.join('\n'), games: all };
 }
 
-module.exports = { loadEngine: loadEngine, replay: replay, report: report, NAMES: NAMES };
+/* The sent games come back as { device: { game id: record } }. A list the database stored
+   with a gap comes back as an object keyed by position, so those are turned back into lists. */
+function listed(x) {
+  if (Array.isArray(x)) return x.map(listed);
+  if (x && typeof x === 'object') {
+    const keys = Object.keys(x);
+    if (keys.length && keys.every(function (k) { return /^\d+$/.test(k); })) {
+      const out = [];
+      keys.forEach(function (k) { out[+k] = listed(x[k]); });
+      for (let i = 0; i < out.length; i++) if (out[i] === undefined) out[i] = 0;
+      return out;
+    }
+  }
+  return x;
+}
+function fromCloud(tree) {
+  const games = [];
+  Object.keys(tree || {}).forEach(function (device) {
+    Object.keys(tree[device] || {}).forEach(function (id) {
+      const rec = Object.assign({}, tree[device][id], { device: device });
+      rec.cages = listed(rec.cages); rec.log = listed(rec.log); rec.rating = listed(rec.rating);
+      games.push(rec);
+    });
+  });
+  games.sort(function (a, b) { return String(a.at || '').localeCompare(String(b.at || '')); });
+  const names = Array.from(new Set(games.map(function (g) { return g.name; }).filter(Boolean)));
+  return { app: 'sleepier', format: 3, name: names.join(', '), exported: new Date().toISOString(), games: games };
+}
+const CLOUD = { project: 'banagrams-66c81', path: '/sleepier/plays' };
+
+module.exports = { loadEngine: loadEngine, replay: replay, report: report, fromCloud: fromCloud, NAMES: NAMES };
 
 if (require.main === module) {
-  const args = process.argv.slice(2), file = args.find(function (a) { return a.indexOf('--') !== 0 && !/^\d+$/.test(a); });
+  const args = process.argv.slice(2);
   const at = args.indexOf('--game'), onlyGame = at >= 0 ? +args[at + 1] : 0;
-  if (!file) { console.error('Usage: node tools/read_play.js path/to/sleepier-play.json [--game N]'); process.exit(1); }
+  const sv = args.indexOf('--save'), saveTo = sv >= 0 ? args[sv + 1] : '';
+  let file = args.find(function (a, i) { return a.indexOf('--') !== 0 && !(at >= 0 && i === at + 1) && !(sv >= 0 && i === sv + 1); });
   let data;
-  try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { console.error('Could not read ' + file + ': ' + e.message); process.exit(1); }
-  if (!data || !Array.isArray(data.games)) { console.error('That file has no list of games. Export one from Your play, Share my play data.'); process.exit(1); }
+  if (args.indexOf('--cloud') >= 0) {
+    let raw;
+    try { raw = require('child_process').execFileSync('firebase', ['database:get', CLOUD.path, '--project', CLOUD.project], { encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'] }); }
+    catch (e) { console.error('Could not fetch the sent games. Is the firebase command installed and signed in?\n' + String(e.stderr || e.message).trim()); process.exit(1); }
+    let tree = null;
+    try { tree = JSON.parse(raw); } catch (e) { console.error('The database answered with something that is not JSON:\n' + raw.slice(0, 300)); process.exit(1); }
+    if (!tree) { console.error('No games have been sent yet. In the app: Your play, Send my play record.'); process.exit(1); }
+    data = fromCloud(tree);
+    if (saveTo) { fs.writeFileSync(saveTo, JSON.stringify(data)); console.error('saved ' + data.games.length + ' games to ' + saveTo); }
+  } else {
+    if (!file) {
+      /* No file named: the newest export in Downloads, which is where AirDrop and a browser put it. */
+      const dir = path.join(require('os').homedir(), 'Downloads');
+      let found = [];
+      try { found = fs.readdirSync(dir).filter(function (f) { return /^sleepier-play.*\.json$/.test(f); }).map(function (f) { return path.join(dir, f); }); } catch (e) { /* no such folder */ }
+      found.sort(function (a, b) { return fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs; });
+      file = found[0];
+      if (!file) { console.error('Usage: node tools/read_play.js path/to/sleepier-play.json [--game N]\n       node tools/read_play.js --cloud\nNo sleepier-play-*.json was found in ' + dir + '.'); process.exit(1); }
+      console.error('reading ' + file);
+    }
+    try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { console.error('Could not read ' + file + ': ' + e.message); process.exit(1); }
+    if (!data || !Array.isArray(data.games)) { console.error('That file has no list of games. Export one from Your play, Share my play data.'); process.exit(1); }
+  }
   const E = loadEngine(path.join(__dirname, '..', 'index.html'));
   console.log(report(E, data, onlyGame).text);
 }
